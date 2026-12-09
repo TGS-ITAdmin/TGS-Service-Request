@@ -167,7 +167,7 @@ export default function TaskPanel({ taskId, version, users, projects, context, c
         <CircleIcon done={done} size={16} />{done ? 'Completed' : 'Mark complete'}
       </button>
       {!done && openBlockers.length > 0 && <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">Waiting on {openBlockers.length}</span>}
-      <button onClick={() => { if (confirm('Delete this task from every project? This cannot be undone.')) run(() => api.tasks.delete(taskId).then(() => onDeleted?.())) }}
+      <button onClick={() => { if (confirm('Delete this task? It moves to the Archive and leaves every project. You can restore it from the Archive.')) run(() => api.tasks.delete(taskId).then(() => onDeleted?.())) }}
         className="ml-auto text-xs text-gray-400 hover:text-red-600">Delete task</button>
       <button onClick={onClose} title="Close panel" className="text-gray-400 hover:text-gray-700 p-1"><IconClose width={18} height={18} /></button>
     </div>

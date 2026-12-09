@@ -180,6 +180,21 @@ async function main() {
   await call(bob.token, 'PATCH', `/projects/${hidden.id}`, { archived: true })
   assert.equal((await call(bob.token, 'GET', '/tasks/mine')).body.some(i => i.id === ht.task_id), false); ok('tasks only in an archived project are hidden')
 
+  // delete a task = move to the Archive; restore brings it back into its projects
+  const inProject = async (tok, pid, id) => (await call(tok, 'GET', `/projects/${pid}`)).body.items.some(i => i.id === id)
+  assert.equal((await call(alice.token, 'DELETE', `/tasks/${t1.task_id}`)).status, 200)
+  assert.equal((await call(alice.token, 'GET', `/tasks/${t1.task_id}`)).status, 404)
+  assert.equal(await inProject(alice.token, p2.id, t1.task_id), false)
+  assert.equal((await call(alice.token, 'GET', '/tasks/mine')).body.some(i => i.id === t1.task_id), false)
+  assert.ok((await call(alice.token, 'GET', '/archive')).body.tasks.some(t => t.id === t1.task_id)); ok('deleted task leaves projects and appears in the Archive')
+  assert.equal((await call(rita.token, 'GET', '/archive')).status, 403); ok('requestors have no Archive')
+  assert.equal((await call(bob.token, 'GET', '/archive')).body.tasks.some(t => t.id === t1.task_id), true, 'staff-visible project: other staff can see and restore')
+  assert.equal((await call(alice.token, 'POST', `/tasks/${t1.task_id}/restore`)).status, 200)
+  assert.equal((await call(alice.token, 'GET', `/tasks/${t1.task_id}`)).status, 200)
+  assert.equal(await inProject(alice.token, p2.id, t1.task_id), true)
+  assert.equal((await call(alice.token, 'GET', '/archive')).body.tasks.some(t => t.id === t1.task_id), false)
+  assert.equal((await call(alice.token, 'POST', `/tasks/${t1.task_id}/restore`)).status, 404); ok('restoring a task puts it back')
+
   // delete project: ticket survives, project-only tasks go
   assert.equal((await call(alice.token, 'DELETE', `/projects/${p.id}`)).status, 200)
   assert.equal((await call(alice.token, 'GET', `/tasks/${t2.task_id}`)).status, 404)

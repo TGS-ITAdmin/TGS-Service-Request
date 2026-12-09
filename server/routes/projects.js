@@ -37,10 +37,11 @@ r.get('/', async (req, res) => {
     `SELECT p.*, pm.role AS my_role,
        EXISTS (SELECT 1 FROM project_favorites f WHERE f.project_id = p.id AND f.user_id = $1) AS is_favorite,
        (SELECT COUNT(*)::int FROM project_members m WHERE m.project_id = p.id) AS member_count,
-       (SELECT COUNT(*)::int FROM project_items i WHERE i.project_id = p.id) AS item_total,
+       (SELECT COUNT(*)::int FROM project_items i LEFT JOIN tasks t ON t.id = i.task_id LEFT JOIN tickets k ON k.id = i.ticket_id
+         WHERE i.project_id = p.id AND t.deleted_at IS NULL AND k.deleted_at IS NULL) AS item_total,
        (SELECT COUNT(*)::int FROM project_items i
           LEFT JOIN tasks t ON t.id = i.task_id LEFT JOIN tickets k ON k.id = i.ticket_id
-         WHERE i.project_id = p.id AND (t.completed OR k.status IN ('resolved','closed'))) AS item_done
+         WHERE i.project_id = p.id AND t.deleted_at IS NULL AND k.deleted_at IS NULL AND (t.completed OR k.status IN ('resolved','closed'))) AS item_done
      FROM projects p
      LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $1
      WHERE $2::boolean OR p.privacy = 'staff' OR pm.user_id IS NOT NULL
@@ -88,10 +89,10 @@ r.get('/:id', async (req, res) => {
         (SELECT COUNT(*)::int FROM task_subtasks s WHERE s.task_id = t.id AND s.done) AS subtask_done,
         (SELECT COUNT(*)::int FROM task_messages m WHERE m.task_id = t.id) AS comment_count,
         (SELECT COUNT(*)::int FROM task_attachments a WHERE a.task_id = t.id) AS attachment_count,
-        (SELECT COUNT(*)::int FROM task_deps d JOIN tasks b ON b.id = d.blocked_by WHERE d.task_id = t.id AND NOT b.completed) AS blocked_by_open
-      FROM project_items i JOIN tasks t ON t.id = i.task_id WHERE i.project_id = $1`, [pid]),
+        (SELECT COUNT(*)::int FROM task_deps d JOIN tasks b ON b.id = d.blocked_by WHERE d.task_id = t.id AND NOT b.completed AND b.deleted_at IS NULL) AS blocked_by_open
+      FROM project_items i JOIN tasks t ON t.id = i.task_id WHERE i.project_id = $1 AND t.deleted_at IS NULL`, [pid]),
     pool.query(`SELECT i.id AS item_id, i.section_id, i.position, k.id, k.num, k.title, k.assignee, k.dept, k.due_date, k.priority, k.status
-      FROM project_items i JOIN tickets k ON k.id = i.ticket_id WHERE i.project_id = $1`, [pid]),
+      FROM project_items i JOIN tickets k ON k.id = i.ticket_id WHERE i.project_id = $1 AND k.deleted_at IS NULL`, [pid]),
     pool.query('SELECT v.field_id, v.item_id, v.value FROM custom_values v JOIN project_items i ON i.id = v.item_id WHERE i.project_id = $1', [pid]),
   ])
   const byItem = {}
@@ -275,7 +276,7 @@ r.post('/:id/tasks', async (req, res) => {
 // POST /api/projects/:id/tickets — { ticket_id, section_id? } adds an existing form ticket to the project
 r.post('/:id/tickets', async (req, res) => {
   const ctx = await loadProject(req, res); if (!ctx) return
-  const { rows: [k] } = await pool.query('SELECT id,num,dept,assignee FROM tickets WHERE id=$1', [req.body?.ticket_id])
+  const { rows: [k] } = await pool.query('SELECT id,num,dept,assignee FROM tickets WHERE id=$1 AND deleted_at IS NULL', [req.body?.ticket_id])
   if (!k || !inTicketScope(req.user, k)) return res.status(404).json({ error: 'Ticket not found' })
   const sec = await resolveSection(ctx.project.id, req.body?.section_id ?? (await pool.query('SELECT id FROM sections WHERE project_id=$1 ORDER BY position LIMIT 1', [ctx.project.id])).rows[0]?.id, res)
   if (!sec.ok) return

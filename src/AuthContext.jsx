@@ -1,10 +1,10 @@
 import { createContext, useContext, useReducer, useEffect, useCallback, useRef } from 'react'
 import { api, authToken, setUnauthorizedHandler } from './api.js'
 import { sessionReducer, initialSession } from './lib/session.js'
-import { ROLES, ROLE_RANK, STAFF_ROLES, ADMIN_ROLES, isStaffRole, isAdminRole, canManageRole, assignableRoles, IT_DEPT, PERMS, PERM_LABEL, isIT, canManageAccounts, hasPerm, canSetPerms } from '../shared/roles.js'
+import { ROLES, ROLE_RANK, STAFF_ROLES, ADMIN_ROLES, isStaffRole, isAdminRole, canManageRole, assignableRoles, IT_DEPT, PERMS, PERM_LABEL, isIT, canManageAccounts, hasPerm, canSetPerms, canDeleteTicket } from '../shared/roles.js'
 
 // Roles are defined once in shared/roles.js (the server enforces the same rules). Re-exported for the pages.
-export { ROLES, ROLE_RANK, STAFF_ROLES, ADMIN_ROLES, canManageRole, assignableRoles, IT_DEPT, PERMS, PERM_LABEL, isIT, canManageAccounts, hasPerm, canSetPerms }
+export { ROLES, ROLE_RANK, STAFF_ROLES, ADMIN_ROLES, canManageRole, assignableRoles, IT_DEPT, PERMS, PERM_LABEL, isIT, canManageAccounts, hasPerm, canSetPerms, canDeleteTicket }
 
 const AuthContext = createContext(null)
 

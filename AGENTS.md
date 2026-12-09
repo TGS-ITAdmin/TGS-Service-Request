@@ -69,3 +69,6 @@ npm run machines:docs    # regenerate the diagrams after editing shared/
 
 ## Service request form
 The Create Ticket form replaces the Asana form (no due-date field: the due date is always set automatically from the urgency). Fields, option lists and the Concern → department map live in `shared/ticketForm.js` (edit that file to change them). Required: title, urgency, first/last name, email, client, site, concern, details. The server (`POST /api/tickets`) validates the same rules, and a Concern sets the ticket's department and category, so routing and Admin ticket scope follow it. `initDb` adds the Payroll and Recruitment departments and the Concern categories on existing databases.
+
+## Delete and Archive
+Deleting a ticket or task is a soft delete: `deleted_at`/`deleted_by` are set and every read filters `deleted_at IS NULL`. `GET /api/archive` (staff) lists what the caller may restore; `POST /api/tickets/:id/restore` and `POST /api/tasks/:id/restore` bring items back. Tickets: only the Owner, or an Admin who can see the ticket (`canDeleteTicket`), may delete/restore; Managers and Requestors cannot. Tasks: anyone who can work in one of the task's projects. There is no permanent delete. Any new query over tickets/tasks must exclude deleted rows.

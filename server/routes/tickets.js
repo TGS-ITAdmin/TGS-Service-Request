@@ -3,7 +3,7 @@ import express from 'express'
 import { randomUUID } from 'crypto'
 import pool, { nextTicketNum } from '../db.js'
 import { requireAuth, requireStaff, STAFF_ROLES } from '../auth.js'
-import { hasPerm, inTicketScope } from '../../shared/roles.js'
+import { hasPerm, inTicketScope, canDeleteTicket } from '../../shared/roles.js'
 import { validateServiceRequest, concernDept } from '../../shared/ticketForm.js'
 import { sendMail, notificationEmail } from '../email.js'
 import { dueDateFor, PRIORITIES } from '../sla.js'
@@ -69,7 +69,7 @@ function ticketVisible(user, t) {
 
 // Loads a ticket for a staff-only route and sends the 404/403 itself.
 async function loadStaffTicket(req, res) {
-  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id])
+  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
   if (!t) { res.status(404).json({ error: 'Not found' }); return null }
   if (!ticketVisible(req.user, t)) { res.status(403).json({ error: 'Forbidden' }); return null }
   return t
@@ -85,7 +85,7 @@ r.get('/', async (req, res) => {
        (SELECT COUNT(*)::int FROM messages m WHERE m.ticket_id = t.id AND ($1::boolean OR NOT m.internal)) comment_count,
        (SELECT COUNT(*)::int FROM attachments a WHERE a.ticket_id = t.id) attachment_count
      FROM tickets t
-     ${staff ? '' : 'WHERE t.requestor_id = $2'}
+     WHERE t.deleted_at IS NULL ${staff ? '' : 'AND t.requestor_id = $2'}
      ORDER BY t.created_at DESC`,
     staff ? [staff] : [staff, req.user.id]
   )
@@ -98,7 +98,7 @@ r.get('/', async (req, res) => {
 
 // GET /api/tickets/:id — full detail with messages + audit + rating
 r.get('/:id', async (req, res) => {
-  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id])
+  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
   if (!t) return res.status(404).json({ error: 'Not found' })
   if (!ticketVisible(req.user, t)) return res.status(403).json({ error: 'Forbidden' })
   const msgQ = isStaff(req.user)
@@ -116,6 +116,24 @@ r.get('/:id', async (req, res) => {
   // ratings are visible to the requestor who left it, and to Owner / IT / Admins granted "Customer ratings"
   const showRating = hasPerm(req.user, 'ratings') || (rating && rating.requestor_id === req.user.id)
   res.json({ ticket: t, messages, audit, subtasks, attachments, rating: showRating ? (rating || null) : (rating ? { exists: true } : null) })
+})
+
+// DELETE /api/tickets/:id — moves the ticket to the Archive (nothing is lost; it can be restored)
+r.delete('/:id', async (req, res) => {
+  const t = await loadStaffTicket(req, res); if (!t) return
+  if (!canDeleteTicket(req.user, t)) return res.status(403).json({ error: 'Only the Owner or an Admin can delete tickets' })
+  await pool.query('UPDATE tickets SET deleted_at = $1, deleted_by = $2 WHERE id = $3', [now(), req.user.id, t.id])
+  res.json({ ok: true })
+})
+
+// POST /api/tickets/:id/restore — brings an archived ticket back
+r.post('/:id/restore', async (req, res) => {
+  if (!isStaff(req.user)) return res.status(403).json({ error: 'Forbidden' })
+  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NOT NULL', [req.params.id])
+  if (!t) return res.status(404).json({ error: 'Not found in the Archive' })
+  if (!ticketVisible(req.user, t) || !canDeleteTicket(req.user, t)) return res.status(403).json({ error: 'Forbidden' })
+  await pool.query('UPDATE tickets SET deleted_at = NULL, deleted_by = NULL, updated_at = $1 WHERE id = $2', [now(), t.id])
+  res.json({ ok: true })
 })
 
 // POST /api/tickets — any authenticated user creates; requestor fields auto-filled
@@ -160,7 +178,7 @@ r.post('/', async (req, res) => {
 // Status changes go through the ticketStatus machine (shared/ticketStatus.js): it decides what is legal and which
 // effects follow (resolved_at, emails). Everything is validated BEFORE anything is written.
 r.patch('/:id', async (req, res) => {
-  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id])
+  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
   if (!t) return res.status(404).json({ error: 'Not found' })
   if (isStaff(req.user) && !ticketVisible(req.user, t)) return res.status(403).json({ error: 'Forbidden' })
   const patch = req.body || {}
@@ -178,7 +196,7 @@ r.patch('/:id', async (req, res) => {
       const a = t.assignee ? (await pool.query('SELECT name,email FROM users WHERE id = $1', [t.assignee])).rows[0] : null
       if (a?.email) sendMail({ to: a.email, subject: `Ticket #${t.num} was reopened by ${req.user.name}`, html: notificationEmail(t.title, patch.reason || 'The requestor reopened this ticket.', t.num) })
     }
-    const { rows: [updated] } = await pool.query('SELECT * FROM tickets WHERE id = $1', [t.id])
+    const { rows: [updated] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [t.id])
     return res.json(updated)
   }
 
@@ -221,13 +239,13 @@ r.patch('/:id', async (req, res) => {
       sendMail({ to: t.req_email, subject: `Your ticket #${t.num} has been resolved`, html: notificationEmail(t.title, 'Your ticket was marked resolved. Log in to review it, reopen it if the issue persists, or rate your experience.', t.num) })
     }
   }
-  const { rows: [updated] } = await pool.query('SELECT * FROM tickets WHERE id = $1', [t.id])
+  const { rows: [updated] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [t.id])
   res.json(updated)
 })
 
 // POST /api/tickets/:id/messages
 r.post('/:id/messages', async (req, res) => {
-  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id])
+  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
   if (!t) return res.status(404).json({ error: 'Not found' })
   if (!ticketVisible(req.user, t)) return res.status(403).json({ error: 'Forbidden' })
   const { body, internal } = req.body || {}
@@ -257,7 +275,7 @@ r.post('/:id/messages', async (req, res) => {
 
 // POST /api/tickets/:id/rating — requestor rates after resolution
 r.post('/:id/rating', async (req, res) => {
-  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id])
+  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
   if (!t) return res.status(404).json({ error: 'Not found' })
   if (t.requestor_id !== req.user.id) return res.status(403).json({ error: 'Only the ticket creator can rate' })
   if (!isDone(t.status)) return res.status(400).json({ error: 'Ticket must be resolved before rating' })
@@ -320,7 +338,7 @@ r.delete('/:id/subtasks/:sid', requireStaff, async (req, res) => {
 
 // POST /api/tickets/:id/attachments — raw file body; name in X-Filename (URI-encoded), type in X-Mime
 r.post('/:id/attachments', express.raw({ type: () => true, limit: MAX_FILE_BYTES }), async (req, res) => {
-  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id])
+  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
   if (!t) return res.status(404).json({ error: 'Not found' })
   if (!ticketVisible(req.user, t)) return res.status(403).json({ error: 'Forbidden' })
   const body = req.body
@@ -341,7 +359,7 @@ r.post('/:id/attachments', express.raw({ type: () => true, limit: MAX_FILE_BYTES
 
 // GET /api/tickets/:id/attachments/:aid — download (always as attachment, never rendered by the browser)
 r.get('/:id/attachments/:aid', async (req, res) => {
-  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id])
+  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
   if (!t) return res.status(404).json({ error: 'Not found' })
   if (!ticketVisible(req.user, t)) return res.status(403).json({ error: 'Forbidden' })
   const { rows: [a] } = await pool.query('SELECT * FROM attachments WHERE id = $1 AND ticket_id = $2', [req.params.aid, t.id])
@@ -357,7 +375,7 @@ r.get('/:id/attachments/:aid', async (req, res) => {
 
 // DELETE /api/tickets/:id/attachments/:aid — staff, or whoever uploaded it
 r.delete('/:id/attachments/:aid', async (req, res) => {
-  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id])
+  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
   if (!t) return res.status(404).json({ error: 'Not found' })
   if (!ticketVisible(req.user, t)) return res.status(403).json({ error: 'Forbidden' })
   const { rows: [a] } = await pool.query('SELECT id,filename,uploaded_by FROM attachments WHERE id = $1 AND ticket_id = $2', [req.params.aid, t.id])

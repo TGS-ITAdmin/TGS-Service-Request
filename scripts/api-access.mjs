@@ -114,6 +114,23 @@ async function main() {
   assert.ok((await ids(hal)).includes(tFin.id)); ok('the switch shows other departments tickets')
   S(await call(ivy.token, 'PATCH', `/users/${hal.user.id}`, { perms: [] }), 200, 'IT turns it off')
 
+  // ---- delete + Archive: Owner / Admin in scope delete; the ticket moves to the Archive and can be restored
+  S(await call(alice.token, 'DELETE', `/tickets/${tHr.id}`), 403, 'a Manager cannot delete tickets')
+  S(await call(hal.token, 'DELETE', `/tickets/${tFin.id}`), 403, 'an Admin cannot delete a ticket outside their scope')
+  S(await call(hal.token, 'DELETE', `/tickets/${tHr.id}`), 200, 'an Admin deletes a ticket in their department')
+  S(await call(owner.token, 'GET', `/tickets/${tHr.id}`), 404, 'deleted ticket is gone')
+  S(await call(owner.token, 'PATCH', `/tickets/${tHr.id}`, { status: 'in_progress' }), 404, 'cannot edit a deleted ticket')
+  assert.ok(!(await ids(owner)).includes(tHr.id) && !(await ids(hal)).includes(tHr.id)); ok('deleted ticket leaves every list')
+  assert.ok((await call(owner.token, 'GET', '/archive')).body.tickets.some(t => t.id === tHr.id)); ok('Owner sees it in the Archive')
+  assert.ok((await call(hal.token, 'GET', '/archive')).body.tickets.some(t => t.id === tHr.id))
+  assert.ok(!(await call(hal.token, 'GET', '/archive')).body.tickets.some(t => t.id === tFin.id)); ok('an Admin sees only in-scope tickets in the Archive')
+  assert.equal((await call(alice.token, 'GET', '/archive')).body.tickets.length, 0); ok('a Manager sees no archived tickets')
+  S(await call(alice.token, 'POST', `/tickets/${tHr.id}/restore`), 403, 'a Manager cannot restore')
+  S(await call(hal.token, 'POST', `/tickets/${tFin.id}/restore`), 404, 'a ticket that is not archived cannot be restored')
+  S(await call(hal.token, 'POST', `/tickets/${tHr.id}/restore`), 200, 'Admin restores it')
+  S(await call(owner.token, 'GET', `/tickets/${tHr.id}`), 200, 'restored ticket is back')
+  assert.ok((await ids(hal)).includes(tHr.id)); ok('restore puts the ticket back in the list')
+
   // ---- projects: an Admin has full access only where they created it or were added
   const halP = (await call(hal.token, 'POST', '/projects', { name: 'HR onboarding', privacy: 'members' })).body
   assert.equal(halP.my_role ?? (await call(hal.token, 'GET', `/projects/${halP.id}`)).body.my_role, 'owner')

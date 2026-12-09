@@ -8,6 +8,7 @@ import ticketsRouter from './routes/tickets.js'
 import usersRouter from './routes/users.js'
 import departmentsRouter from './routes/departments.js'
 import projectsRouter from './routes/projects.js'
+import archiveRouter from './routes/archive.js'
 import tasksRouter from './routes/tasks.js'
 import { sentEmails } from './email.js'
 import { requireAuth, requireManageAccounts } from './auth.js'
@@ -30,6 +31,7 @@ app.use('/api/users', usersRouter)
 app.use('/api/departments', departmentsRouter)
 app.use('/api/projects', projectsRouter)
 app.use('/api/tasks', tasksRouter)
+app.use('/api/archive', archiveRouter)
 
 // Sent-email log (testing aid — Ethereal preview links)
 // Machine-readable description of every lifecycle (ticket status, account, session) and the role policy.

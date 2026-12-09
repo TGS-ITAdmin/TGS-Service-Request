@@ -3,7 +3,7 @@ import { api } from '../api.js'
 import { ticketStatus, ticketActor, completeToggleTarget } from '../../shared/ticketStatus.js'
 import { notifyError } from '../lib/errors.js'
 import { Avatar } from './Badge.jsx'
-import { useAuth, isStaff, canEditTicket } from '../AuthContext.jsx'
+import { useAuth, isStaff, canEditTicket, canDeleteTicket } from '../AuthContext.jsx'
 import {
   PRIORITIES, PRIORITY_META, STATUSES, STATUS_META, isDone,
   fmtDateTime, fmtSize, previewInfo,
@@ -70,6 +70,8 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
     try { await fn(); await load(); onChanged?.() } catch (e) { notifyError(e) }
   }
   const patch = (fields) => run(() => api.tickets.update(ticketId, fields))
+  // the ticket is gone from the list after this, so close the panel and refresh the list instead of reloading it
+  const removeTicket = async () => { try { await api.tickets.remove(ticketId); onClose?.(); onChanged?.() } catch (e) { notifyError(e) } }
 
   const feed = useMemo(() => {
     if (!data) return []
@@ -174,7 +176,12 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
           </span>
         )}
         <span className="text-xs text-gray-400 font-mono">#{t.num}</span>
-        <button onClick={onClose} title="Close panel" className="ml-auto text-gray-400 hover:text-gray-700 p-1"><IconClose width={18} height={18} /></button>
+        {canDeleteTicket(user, t) && (
+          <button
+            onClick={() => { if (confirm(`Delete ticket #${t.num}? It moves to the Archive, where you can restore it.`)) removeTicket() }}
+            className="ml-auto text-xs text-gray-400 hover:text-red-600" data-testid="delete-ticket">Delete ticket</button>
+        )}
+        <button onClick={onClose} title="Close panel" className={(canDeleteTicket(user, t) ? "" : "ml-auto ") + "text-gray-400 hover:text-gray-700 p-1"}><IconClose width={18} height={18} /></button>
       </div>
 
       {/* Scrollable body */}

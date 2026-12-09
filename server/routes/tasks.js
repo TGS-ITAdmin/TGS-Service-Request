@@ -25,7 +25,7 @@ const touch = (taskId, db = pool) => db.query('UPDATE tasks SET updated_at=$1 WH
 
 // Loads the task and proves the caller may work in at least one project that contains it.
 async function loadTask(req, res, id = req.params.id) {
-  const { rows: [task] } = await pool.query('SELECT * FROM tasks WHERE id=$1', [id])
+  const { rows: [task] } = await pool.query('SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL', [id])
   const projectIds = task ? await accessibleProjectIdsForTask(req.user, id) : []
   if (!task || !projectIds.length) { res.status(404).json({ error: 'Task not found' }); return null }   // hidden == missing
   return { task, projectIds }
@@ -38,7 +38,7 @@ async function staffOnly(id) {
 }
 
 const unfinishedBlockers = async (taskId, db = pool) =>
-  (await db.query(`SELECT t.id,t.title FROM task_deps d JOIN tasks t ON t.id = d.blocked_by WHERE d.task_id=$1 AND NOT t.completed ORDER BY t.title`, [taskId])).rows
+  (await db.query(`SELECT t.id,t.title FROM task_deps d JOIN tasks t ON t.id = d.blocked_by WHERE d.task_id=$1 AND NOT t.completed AND t.deleted_at IS NULL ORDER BY t.title`, [taskId])).rows
 
 // GET /api/tasks/mine — everything assigned to the caller: project tasks AND tickets, with the projects each one is in.
 // Only projects the caller may see are listed (archived ones are hidden; a task living only there is hidden too).
@@ -53,15 +53,15 @@ r.get('/mine', async (req, res) => {
     `SELECT t.id, t.title, t.due_date, t.priority, t.completed, t.completed_at, t.recurrence,
         (SELECT COUNT(*)::int FROM task_subtasks s WHERE s.task_id = t.id) AS subtask_total,
         (SELECT COUNT(*)::int FROM task_subtasks s WHERE s.task_id = t.id AND s.done) AS subtask_done,
-        (SELECT COUNT(*)::int FROM task_deps d JOIN tasks b ON b.id = d.blocked_by WHERE d.task_id = t.id AND NOT b.completed) AS blocked_by_open,
+        (SELECT COUNT(*)::int FROM task_deps d JOIN tasks b ON b.id = d.blocked_by WHERE d.task_id = t.id AND NOT b.completed AND b.deleted_at IS NULL) AS blocked_by_open,
         ${projectsOf('task_id').replace('%ID%', 't.id')} AS projects
        FROM tasks t
-      WHERE t.assignee = $1 AND (NOT t.completed OR t.completed_at > now() - interval '60 days')`, [req.user.id, admin])
+      WHERE t.deleted_at IS NULL AND t.assignee = $1 AND (NOT t.completed OR t.completed_at > now() - interval '60 days')`, [req.user.id, admin])
   const tickets = await pool.query(
     `SELECT k.id, k.num, k.title, k.due_date, k.priority, k.status,
         ${projectsOf('ticket_id').replace('%ID%', 'k.id')} AS projects
        FROM tickets k
-      WHERE k.assignee = $1 AND (k.status IN ('open','in_progress') OR k.resolved_at > now() - interval '60 days')`, [req.user.id, admin])
+      WHERE k.deleted_at IS NULL AND k.assignee = $1 AND (k.status IN ('open','in_progress') OR k.resolved_at > now() - interval '60 days')`, [req.user.id, admin])
   const items = [
     ...tasks.rows.filter(t => t.projects.length).map(t => ({ kind: 'task', ...t, done: t.completed, blocked: t.blocked_by_open > 0 })),
     ...tickets.rows.map(k => ({ kind: 'ticket', ...k, done: isDone(k.status) })),
@@ -81,8 +81,8 @@ r.get('/:id', async (req, res) => {
     pool.query('SELECT * FROM task_messages WHERE task_id=$1 ORDER BY created_at', [id]),
     pool.query('SELECT * FROM task_audit WHERE task_id=$1 ORDER BY ts', [id]),
     pool.query('SELECT id,task_id,filename,mime,size,uploaded_by,uploaded_by_name,created_at FROM task_attachments WHERE task_id=$1 ORDER BY created_at', [id]),
-    pool.query('SELECT t.id,t.title,t.completed FROM task_deps d JOIN tasks t ON t.id=d.blocked_by WHERE d.task_id=$1 ORDER BY t.title', [id]),
-    pool.query('SELECT t.id,t.title,t.completed FROM task_deps d JOIN tasks t ON t.id=d.task_id WHERE d.blocked_by=$1 ORDER BY t.title', [id]),
+    pool.query('SELECT t.id,t.title,t.completed FROM task_deps d JOIN tasks t ON t.id=d.blocked_by WHERE d.task_id=$1 AND t.deleted_at IS NULL ORDER BY t.title', [id]),
+    pool.query('SELECT t.id,t.title,t.completed FROM task_deps d JOIN tasks t ON t.id=d.task_id WHERE d.blocked_by=$1 AND t.deleted_at IS NULL ORDER BY t.title', [id]),
   ])
   res.json({
     task: ctx.task, projects: projects.rows, subtasks: subtasks.rows, messages: messages.rows, audit: audit.rows,
@@ -186,14 +186,25 @@ r.patch('/:id', async (req, res) => {
   if (assigneeName?.email && assigneeName.id !== req.user.id) {
     sendMail({ to: assigneeName.email, subject: `${req.user.name} assigned you a task: ${t.title}`, html: taskNotificationEmail(t.title, `${req.user.name} assigned you this task.`, 'Project task') }).catch(() => {})
   }
-  const { rows: [updated] } = await pool.query('SELECT * FROM tasks WHERE id=$1', [t.id])
+  const { rows: [updated] } = await pool.query('SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL', [t.id])
   res.json({ ...updated, spawned })
 })
 
-// DELETE /api/tasks/:id — removes the task from every project
+// DELETE /api/tasks/:id — moves the task to the Archive, out of every project (it can be restored)
 r.delete('/:id', async (req, res) => {
   const ctx = await loadTask(req, res); if (!ctx) return
-  await pool.query('DELETE FROM tasks WHERE id=$1', [ctx.task.id])
+  await pool.query('UPDATE tasks SET deleted_at=$1, deleted_by=$2 WHERE id=$3', [now(), req.user.id, ctx.task.id])
+  await log(ctx.task.id, req.user.name, { action: 'deleted' })
+  res.json({ ok: true })
+})
+
+// POST /api/tasks/:id/restore — brings an archived task back into its projects
+r.post('/:id/restore', async (req, res) => {
+  const { rows: [task] } = await pool.query('SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NOT NULL', [req.params.id])
+  const ok = task && (await accessibleProjectIdsForTask(req.user, task.id)).length
+  if (!ok) return res.status(404).json({ error: 'Not found in the Archive' })
+  await pool.query('UPDATE tasks SET deleted_at=NULL, deleted_by=NULL, updated_at=$1 WHERE id=$2', [now(), task.id])
+  await log(task.id, req.user.name, { action: 'restored' })
   res.json({ ok: true })
 })
 
@@ -247,7 +258,7 @@ r.get('/:id/dependency-candidates', async (req, res) => {
     `SELECT DISTINCT t.id, t.title, t.completed FROM tasks t
        JOIN project_items i ON i.task_id = t.id JOIN projects p ON p.id = i.project_id
        LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $2
-      WHERE t.id <> $1 AND t.title ILIKE $3 AND ($4::boolean OR p.privacy = 'staff' OR pm.user_id IS NOT NULL)
+      WHERE t.deleted_at IS NULL AND t.id <> $1 AND t.title ILIKE $3 AND ($4::boolean OR p.privacy = 'staff' OR pm.user_id IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM task_deps d WHERE d.task_id = $1 AND d.blocked_by = t.id)
       ORDER BY t.title LIMIT 20`, [ctx.task.id, req.user.id, q, ['owner', 'admin'].includes(req.user.role)])
   const { rows: edges } = await pool.query('SELECT task_id, blocked_by FROM task_deps')

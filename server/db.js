@@ -249,6 +249,11 @@ CREATE TABLE IF NOT EXISTS custom_values (
 async function ensureServiceRequestForm() {
   await pool.query('ALTER TABLE tickets ADD COLUMN IF NOT EXISTS client TEXT')
   await pool.query('ALTER TABLE tickets ADD COLUMN IF NOT EXISTS site TEXT')
+  // Delete = move to the Archive (soft delete); Restore brings it back.
+  for (const t of ['tickets', 'tasks']) {
+    await pool.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`)
+    await pool.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS deleted_by TEXT`)
+  }
   await pool.query("INSERT INTO departments (id,name,color) VALUES ($1,'Payroll','#0ea5e9') ON CONFLICT (id) DO NOTHING", [DEPT_PAYROLL])
   await pool.query("INSERT INTO departments (id,name,color) VALUES ($1,'Recruitment','#ec4899') ON CONFLICT (id) DO NOTHING", [DEPT_RECRUIT])
   for (const c of CONCERNS) await pool.query('INSERT INTO categories (dept_id,name) SELECT $1,$2 WHERE EXISTS (SELECT 1 FROM departments WHERE id = $1) ON CONFLICT DO NOTHING', [c.dept, c.name])

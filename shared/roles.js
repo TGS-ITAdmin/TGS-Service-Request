@@ -42,3 +42,6 @@ export const cleanPerms = (list) => PERMS.filter(p => Array.isArray(list) && lis
 export const ticketScoped = (user) => user?.role === 'admin' && !hasPerm(user, 'tickets')
 export const inTicketScope = (user, ticket) =>
   !ticketScoped(user) || (!!user.dept && ticket?.dept === user.dept) || (!!ticket?.assignee && ticket.assignee === user.id)
+
+// Deleting a ticket moves it to the Archive (it can be restored). Only the Owner, or an Admin who can see the ticket, may delete or restore.
+export const canDeleteTicket = (user, ticket) => isOwnerRole(user?.role) || (user?.role === 'admin' && inTicketScope(user, ticket))

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ROLES, STAFF_ROLES, ADMIN_ROLES, isStaffRole, isAdminRole, canManageRole, assignableRoles, IT_DEPT, PERMS, isIT, canManageAccounts, hasPerm, canSetPerms, cleanPerms, ticketScoped, inTicketScope } from '../shared/roles.js'
+import { ROLES, STAFF_ROLES, ADMIN_ROLES, isStaffRole, isAdminRole, canManageRole, assignableRoles, IT_DEPT, PERMS, isIT, canManageAccounts, hasPerm, canSetPerms, cleanPerms, ticketScoped, inTicketScope, canDeleteTicket } from '../shared/roles.js'
 
 test('four roles, highest first; the Agent role is gone', () => {
   assert.deepEqual(ROLES, ['owner', 'admin', 'manager', 'requestor'])
@@ -100,4 +100,16 @@ test('service request form: every field required, choices must be listed, concer
     assert.ok(validateServiceRequest({ ...ok, [k]: v }), `${k} is checked`)
   assert.equal(concernDept('Payroll Dispute'), 'dept-payroll')
   assert.equal(CONCERNS.length, 15)
+})
+
+test('delete ticket: Owner anywhere, Admins only within their ticket scope, nobody else', () => {
+  const T = (dept) => ({ dept, assignee: null })
+  assert.equal(canDeleteTicket(U('owner'), T('dept-fin')), true)
+  assert.equal(canDeleteTicket(U('admin', { dept: IT_DEPT }), T('dept-fin')), true)
+  const hr = U('admin', { id: 'h', dept: 'dept-hr' })
+  assert.equal(canDeleteTicket(hr, T('dept-hr')), true)
+  assert.equal(canDeleteTicket(hr, T('dept-it')), false)
+  assert.equal(canDeleteTicket(U('admin', { id: 'h', dept: 'dept-hr', perms: ['tickets'] }), T('dept-it')), true)
+  assert.equal(canDeleteTicket(U('manager'), T('dept-hr')), false)
+  assert.equal(canDeleteTicket(U('requestor'), T('dept-hr')), false)
 })
