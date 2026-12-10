@@ -43,6 +43,7 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
   const [reply, setReply] = useState('')
   const [replyFiles, setReplyFiles] = useState([])   // files picked for the comment being written
   const replyFileRef = useRef(null)
+  const [dragOver, setDragOver] = useState(false)   // a file is being dragged over the comment box
   const [internal, setInternal] = useState(false)
   const [sending, setSending] = useState(false)
   const [addingSub, setAddingSub] = useState(false)
@@ -126,6 +127,19 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
       for (const f of files) await api.tickets.uploadAttachment(ticketId, f, msg.id)
       await load(); onChanged?.()
     } catch (e) { notifyError(e); await load() } finally { setSending(false) }
+  }
+
+  // paste a screenshot / copied file into the comment box
+  const pasteFiles = (e) => {
+    const files = Array.from(e.clipboardData?.files || [])
+    if (!files.length) return          // plain text paste: leave it alone
+    e.preventDefault()
+    const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, '')
+    pickReplyFiles(files.map((f, i) => (/^image\.\w+$/i.test(f.name) ? new File([f], `pasted-image-${stamp}${files.length > 1 ? `-${i + 1}` : ''}.${f.name.split('.').pop()}`, { type: f.type }) : f)))
+  }
+  const dropFiles = (e) => {
+    e.preventDefault(); setDragOver(false)
+    if (e.dataTransfer?.files?.length) pickReplyFiles(e.dataTransfer.files)
   }
 
   const pickReplyFiles = (fileList) => {
@@ -429,14 +443,19 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
       </div>
 
       {/* Composer */}
-      <div className="border-t border-gray-200 px-5 py-3 flex-shrink-0 bg-white">
+      <div
+        className={`border-t px-5 py-3 flex-shrink-0 transition-colors ${dragOver ? 'border-blue-400 bg-blue-50' : 'border-gray-200 bg-white'}`}
+        onDragOver={e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDragOver(true) } }}
+        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false) }}
+        onDrop={dropFiles} data-testid="composer">
         <textarea
           aria-label="Add a comment"
           className={`w-full resize-none rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 ${internal ? 'bg-yellow-50 border-yellow-300' : 'border-gray-300'}`}
           rows={2}
-          placeholder={internal ? 'Add an internal note (not sent to the requestor)…' : 'Add a comment…'}
+          placeholder={dragOver ? 'Drop files to attach…' : internal ? 'Add an internal note (not sent to the requestor)… paste or drop files' : 'Add a comment… paste or drop files'}
           value={reply}
           onChange={e => setReply(e.target.value)}
+          onPaste={pasteFiles}
           onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendReply() }}
         />
         {replyFiles.length > 0 && (
