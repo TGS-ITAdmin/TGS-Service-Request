@@ -180,6 +180,19 @@ async function main() {
   await call(bob.token, 'PATCH', `/projects/${hidden.id}`, { archived: true })
   assert.equal((await call(bob.token, 'GET', '/tasks/mine')).body.some(i => i.id === ht.task_id), false); ok('tasks only in an archived project are hidden')
 
+  // files on comments: requestors attach to their own comments and never see an internal note's files
+  const upMsg = (tok, tid, name, mid) => fetch(`${BASE}/tickets/${tid}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/octet-stream', 'X-Filename': name, ...(mid ? { 'X-Message-Id': mid } : {}) }, body: Buffer.from('hello') }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  const rm = (await call(rita.token, 'POST', `/tickets/${tk.id}/messages`, { body: 'screenshot attached', hasFiles: true })).body
+  assert.equal((await upMsg(rita.token, tk.id, 'shot.png', rm.id)).status, 201)
+  const nm = (await call(alice.token, 'POST', `/tickets/${tk.id}/messages`, { body: 'staff only', internal: true, hasFiles: true })).body
+  const sf = (await upMsg(alice.token, tk.id, 'private.txt', nm.id)).body
+  const rd = (await call(rita.token, 'GET', `/tickets/${tk.id}`)).body
+  assert.ok(rd.attachments.some(a => a.filename === 'shot.png' && a.message_id === rm.id))
+  assert.ok(!rd.attachments.some(a => a.filename === 'private.txt') && !rd.audit.some(a => a.to === 'private.txt'))
+  assert.equal((await call(rita.token, 'GET', `/tickets/${tk.id}/attachments/${sf.id}`)).status, 404)
+  assert.equal((await upMsg(rita.token, tk.id, 'x.txt', nm.id)).status, 403)
+  assert.equal((await call(alice.token, 'GET', `/tickets/${tk.id}`)).body.attachments.some(a => a.filename === 'private.txt'), true); ok('requestor never sees files on internal notes')
+
   // delete a task = move to the Archive; restore brings it back into its projects
   const inProject = async (tok, pid, id) => (await call(tok, 'GET', `/projects/${pid}`)).body.items.some(i => i.id === id)
   assert.equal((await call(alice.token, 'DELETE', `/tasks/${t1.task_id}`)).status, 200)

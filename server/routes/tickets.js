@@ -112,7 +112,8 @@ r.get('/:id', async (req, res) => {
     ? await pool.query('SELECT * FROM subtasks WHERE ticket_id = $1 ORDER BY created_at', [t.id])
     : { rows: [] }
   const { rows: attachments } = await pool.query(
-    'SELECT id,ticket_id,filename,mime,size,uploaded_by,uploaded_by_name,created_at FROM attachments WHERE ticket_id = $1 ORDER BY created_at', [t.id])
+    `SELECT id,ticket_id,filename,mime,size,uploaded_by,uploaded_by_name,created_at,message_id FROM attachments a WHERE ticket_id = $1
+        ${isStaff(req.user) ? '' : 'AND (message_id IS NULL OR message_id NOT IN (SELECT id FROM messages WHERE internal))'} ORDER BY created_at`, [t.id])
   // ratings are visible to the requestor who left it, and to Owner / IT / Admins granted "Customer ratings"
   const showRating = hasPerm(req.user, 'ratings') || (rating && rating.requestor_id === req.user.id)
   res.json({ ticket: t, messages, audit, subtasks, attachments, rating: showRating ? (rating || null) : (rating ? { exists: true } : null) })
@@ -248,12 +249,12 @@ r.post('/:id/messages', async (req, res) => {
   const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
   if (!t) return res.status(404).json({ error: 'Not found' })
   if (!ticketVisible(req.user, t)) return res.status(403).json({ error: 'Forbidden' })
-  const { body, internal } = req.body || {}
-  if (!body?.trim()) return res.status(400).json({ error: 'Message body required' })
+  const { body, internal, hasFiles } = req.body || {}
+  if (!body?.trim() && !hasFiles) return res.status(400).json({ error: 'Write a comment or attach a file' })   // files are uploaded right after, against this message
   const staff = isStaff(req.user)
   const msg = {
     id: randomUUID(), ticket_id: t.id, sender_id: req.user.id, sender_name: req.user.name,
-    sender_type: staff ? 'staff' : 'requestor', body: body.trim(),
+    sender_type: staff ? 'staff' : 'requestor', body: (body || '').trim(),
     internal: !!(staff && internal), created_at: now(),
   }
   await pool.query(
@@ -264,10 +265,10 @@ r.post('/:id/messages', async (req, res) => {
   // email the other party (not for internal notes)
   if (!msg.internal) {
     if (staff && t.req_email) {
-      sendMail({ to: t.req_email, subject: `New reply on ticket #${t.num}: ${t.title}`, html: notificationEmail(t.title, msg.body, t.num) })
+      sendMail({ to: t.req_email, subject: `New reply on ticket #${t.num}: ${t.title}`, html: notificationEmail(t.title, msg.body || 'Sent an attachment.', t.num) })
     } else if (!staff && t.assignee) {
       const { rows: [a] } = await pool.query('SELECT email FROM users WHERE id = $1', [t.assignee])
-      if (a?.email) sendMail({ to: a.email, subject: `New reply from ${req.user.name} on ticket #${t.num}`, html: notificationEmail(t.title, msg.body, t.num) })
+      if (a?.email) sendMail({ to: a.email, subject: `New reply from ${req.user.name} on ticket #${t.num}`, html: notificationEmail(t.title, msg.body || 'Sent an attachment.', t.num) })
     }
   }
   res.status(201).json(msg)
@@ -336,6 +337,9 @@ r.delete('/:id/subtasks/:sid', requireStaff, async (req, res) => {
 
 // ---------- Attachments (stored in Postgres, 10 MB each) ----------
 
+// A file attached to an internal note is staff-only, like the note
+const isInternalFile = async (a) => !!a.message_id && !!(await pool.query('SELECT 1 FROM messages WHERE id = $1 AND internal', [a.message_id])).rows.length
+
 // POST /api/tickets/:id/attachments — raw file body; name in X-Filename (URI-encoded), type in X-Mime
 r.post('/:id/attachments', express.raw({ type: () => true, limit: MAX_FILE_BYTES }), async (req, res) => {
   const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
@@ -347,13 +351,20 @@ r.post('/:id/attachments', express.raw({ type: () => true, limit: MAX_FILE_BYTES
   try { filename = decodeURIComponent(req.headers['x-filename'] || 'file') } catch { /* keep default */ }
   filename = filename.replace(/[\\/\r\n"]/g, '_').slice(0, 200) || 'file'
   const mime = String(req.headers['x-mime'] || 'application/octet-stream').slice(0, 100)
-  const a = { id: randomUUID(), ticket_id: t.id, filename, mime, size: body.length, uploaded_by: req.user.id, uploaded_by_name: req.user.name, created_at: now() }
+  // optional: attach to a comment. Only its author may, and only on this ticket.
+  let msg = null
+  const messageId = req.headers['x-message-id']
+  if (messageId) {
+    ;[msg] = (await pool.query('SELECT id, internal, sender_id FROM messages WHERE id = $1 AND ticket_id = $2', [String(messageId), t.id])).rows
+    if (!msg || msg.sender_id !== req.user.id) return res.status(403).json({ error: 'You can only attach files to your own comment' })
+  }
+  const a = { id: randomUUID(), ticket_id: t.id, message_id: msg?.id ?? null, filename, mime, size: body.length, uploaded_by: req.user.id, uploaded_by_name: req.user.name, created_at: now() }
   await pool.query(
-    'INSERT INTO attachments (id,ticket_id,filename,mime,size,data,uploaded_by,uploaded_by_name,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-    [a.id, a.ticket_id, a.filename, a.mime, a.size, body, a.uploaded_by, a.uploaded_by_name, a.created_at]
+    'INSERT INTO attachments (id,ticket_id,filename,mime,size,data,uploaded_by,uploaded_by_name,created_at,message_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+    [a.id, a.ticket_id, a.filename, a.mime, a.size, body, a.uploaded_by, a.uploaded_by_name, a.created_at, a.message_id]
   )
   await pool.query('UPDATE tickets SET updated_at = $1 WHERE id = $2', [now(), t.id])
-  await addAudit(t.id, { actor: req.user.name, action: 'attached', field: 'Attachment', from: null, to: filename })
+  if (!msg?.internal) await addAudit(t.id, { actor: req.user.name, action: 'attached', field: 'Attachment', from: null, to: filename })   // an internal note's files stay out of the shared activity log
   res.status(201).json(a)
 })
 
@@ -363,7 +374,7 @@ r.get('/:id/attachments/:aid', async (req, res) => {
   if (!t) return res.status(404).json({ error: 'Not found' })
   if (!ticketVisible(req.user, t)) return res.status(403).json({ error: 'Forbidden' })
   const { rows: [a] } = await pool.query('SELECT * FROM attachments WHERE id = $1 AND ticket_id = $2', [req.params.aid, t.id])
-  if (!a) return res.status(404).json({ error: 'Not found' })
+  if (!a || (!isStaff(req.user) && await isInternalFile(a))) return res.status(404).json({ error: 'Not found' })
   res.set({
     'Content-Type': a.mime,
     'Content-Length': a.size,

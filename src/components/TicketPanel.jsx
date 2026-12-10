@@ -41,6 +41,8 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
   const [tab, setTab] = useState('all')                // all | comments
   const [newestFirst, setNewestFirst] = useState(false)
   const [reply, setReply] = useState('')
+  const [replyFiles, setReplyFiles] = useState([])   // files picked for the comment being written
+  const replyFileRef = useRef(null)
   const [internal, setInternal] = useState(false)
   const [sending, setSending] = useState(false)
   const [addingSub, setAddingSub] = useState(false)
@@ -115,12 +117,21 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
   const canRate = isOwn && done && !rating
 
   const sendReply = async () => {
-    if (!reply.trim() || sending) return
+    if ((!reply.trim() && !replyFiles.length) || sending) return
     setSending(true)
     try {
-      await api.tickets.addMessage(ticketId, { body: reply, internal: staff && internal })
-      setReply(''); await load(); onChanged?.()
-    } catch (e) { notifyError(e) } finally { setSending(false) }
+      const msg = await api.tickets.addMessage(ticketId, { body: reply, internal: staff && internal, hasFiles: replyFiles.length > 0 })
+      setReply('')
+      const files = replyFiles; setReplyFiles([])
+      for (const f of files) await api.tickets.uploadAttachment(ticketId, f, msg.id)
+      await load(); onChanged?.()
+    } catch (e) { notifyError(e); await load() } finally { setSending(false) }
+  }
+
+  const pickReplyFiles = (fileList) => {
+    const picked = Array.from(fileList || []).filter(f => f.size <= 10 * 1024 * 1024 || (alert(`${f.name} is larger than 10 MB and was skipped.`), false))
+    setReplyFiles(cur => [...cur, ...picked])
+    if (replyFileRef.current) replyFileRef.current.value = ''
   }
 
   const addSubtask = async () => {
@@ -399,7 +410,17 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
                     <span className="text-xs text-gray-400">{fmtDateTime(item.m.created_at)}</span>
                     {item.m.internal && <span className="text-[10px] bg-yellow-100 text-yellow-800 rounded px-1.5 py-0.5">🔒 Internal note</span>}
                   </div>
-                  <div className={`mt-1 text-sm whitespace-pre-wrap rounded-lg px-3 py-2 ${item.m.internal ? 'bg-yellow-50 border border-yellow-200 text-yellow-900' : 'bg-gray-50 text-gray-800'}`}>{item.m.body}</div>
+                  <div className={`mt-1 text-sm whitespace-pre-wrap rounded-lg px-3 py-2 ${item.m.internal ? 'bg-yellow-50 border border-yellow-200 text-yellow-900' : 'bg-gray-50 text-gray-800'}`}>{item.m.body || <span className="italic text-gray-400">Attached {attachments.filter(a => a.message_id === item.m.id).length === 1 ? 'a file' : 'files'}</span>}</div>
+                  {attachments.filter(a => a.message_id === item.m.id).length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="comment-files">
+                      {attachments.filter(a => a.message_id === item.m.id).map(a => (
+                        <button key={a.id} onClick={() => setPreviewId(a.id)} title={`Preview ${a.filename}`}
+                          className="flex items-center gap-1.5 max-w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-blue-600 hover:bg-blue-50">
+                          <IconClip width={13} height={13} /><span className="truncate max-w-[200px]">{a.filename}</span><span className="text-gray-400">{fmtSize(a.size)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -418,6 +439,16 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
           onChange={e => setReply(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendReply() }}
         />
+        {replyFiles.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mt-2" data-testid="reply-files">
+            {replyFiles.map((f, i) => (
+              <span key={i} className="flex items-center gap-1.5 rounded-md bg-gray-100 px-2 py-1 text-xs text-gray-700 max-w-full">
+                <IconClip width={13} height={13} /><span className="truncate max-w-[180px]">{f.name}</span>
+                <button aria-label={`Remove ${f.name}`} onClick={() => setReplyFiles(cur => cur.filter((_, j) => j !== i))} className="text-gray-400 hover:text-red-500">✕</button>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="flex items-center justify-between mt-2">
           {staff ? (
             <label className="flex items-center gap-1.5 text-xs text-gray-500 cursor-pointer">
@@ -425,9 +456,15 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
               Internal note
             </label>
           ) : <span className="text-xs text-gray-400">Support will be notified by email</span>}
-          <button className="btn-primary py-1.5" disabled={sending || !reply.trim()} onClick={sendReply}>
-            {sending ? 'Sending…' : internal ? 'Add note' : 'Comment'}
-          </button>
+          <div className="flex items-center gap-2">
+            <input ref={replyFileRef} type="file" multiple className="hidden" data-testid="reply-file-input" onChange={e => pickReplyFiles(e.target.files)} />
+            <button title="Attach files to this comment" aria-label="Attach files to this comment" disabled={sending} onClick={() => replyFileRef.current?.click()} className="text-gray-500 hover:text-gray-900 p-1.5 disabled:opacity-40">
+              <IconClip width={18} height={18} />
+            </button>
+            <button className="btn-primary py-1.5" disabled={sending || (!reply.trim() && !replyFiles.length)} onClick={sendReply}>
+              {sending ? 'Sending…' : internal ? 'Add note' : 'Comment'}
+            </button>
+          </div>
         </div>
       </div>
       {previewId && (

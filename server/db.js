@@ -249,6 +249,8 @@ CREATE TABLE IF NOT EXISTS custom_values (
 async function ensureServiceRequestForm() {
   await pool.query('ALTER TABLE tickets ADD COLUMN IF NOT EXISTS client TEXT')
   await pool.query('ALTER TABLE tickets ADD COLUMN IF NOT EXISTS site TEXT')
+  // A file can be attached to a comment (message_id); NULL = attached to the ticket itself.
+  await pool.query('ALTER TABLE attachments ADD COLUMN IF NOT EXISTS message_id TEXT')
   // Delete = move to the Archive (soft delete); Restore brings it back.
   for (const t of ['tickets', 'tasks']) {
     await pool.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`)

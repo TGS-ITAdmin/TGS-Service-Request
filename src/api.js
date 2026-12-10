@@ -65,10 +65,10 @@ export const api = {
     addSubtask: (id, data) => req('POST', `/tickets/${id}/subtasks`, data),
     updateSubtask: (id, sid, data) => req('PATCH', `/tickets/${id}/subtasks/${sid}`, data),
     deleteSubtask: (id, sid) => req('DELETE', `/tickets/${id}/subtasks/${sid}`),
-    uploadAttachment: async (id, file) => {
+    uploadAttachment: async (id, file, messageId) => {
       const res = await rawFetch('POST', `/tickets/${id}/attachments`, {
         body: file,
-        headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name), 'X-Mime': file.type || 'application/octet-stream' },
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name), 'X-Mime': file.type || 'application/octet-stream', ...(messageId ? { 'X-Message-Id': messageId } : {}) },
       })
       return res.json()
     },

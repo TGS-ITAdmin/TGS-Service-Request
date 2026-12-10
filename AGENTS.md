@@ -72,3 +72,6 @@ The Create Ticket form replaces the Asana form (no due-date field: the due date 
 
 ## Delete and Archive
 Deleting a ticket or task is a soft delete: `deleted_at`/`deleted_by` are set and every read filters `deleted_at IS NULL`. `GET /api/archive` (staff) lists what the caller may restore; `POST /api/tickets/:id/restore` and `POST /api/tasks/:id/restore` bring items back. Tickets: only the Owner, or an Admin who can see the ticket (`canDeleteTicket`), may delete/restore; Managers and Requestors cannot. Tasks: anyone who can work in one of the task's projects. There is no permanent delete. Any new query over tickets/tasks must exclude deleted rows.
+
+## Files on comments
+A comment can carry files: `POST /api/tickets/:id/messages` with `hasFiles: true` (the body may then be empty), then each file is uploaded with `X-Message-Id` (only the comment author may). Files on an internal note are staff-only: hidden from the ticket detail, download and activity log for Requestors.

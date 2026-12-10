@@ -131,6 +131,24 @@ async function main() {
   S(await call(owner.token, 'GET', `/tickets/${tHr.id}`), 200, 'restored ticket is back')
   assert.ok((await ids(hal)).includes(tHr.id)); ok('restore puts the ticket back in the list')
 
+  // ---- files on comments: the author attaches; internal-note files stay staff-only
+  const up = (tok, tid, name, mid) => fetch(`${BASE}/tickets/${tid}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/octet-stream', 'X-Filename': name, ...(mid ? { 'X-Message-Id': mid } : {}) }, body: Buffer.from('hello') }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  const cm = (await call(owner.token, 'POST', `/tickets/${tHr.id}/messages`, { body: '', hasFiles: true })).body
+  assert.ok(cm.id); ok('a comment with only files is allowed')
+  S(await call(owner.token, 'POST', `/tickets/${tHr.id}/messages`, { body: ' ' }), 400, 'empty comment without files is refused')
+  S(await up(ivy.token, tHr.id, 'a.txt', cm.id), 403, 'only the author can attach to a comment')
+  S(await up(owner.token, tHr.id, 'a.txt', cm.id), 201, 'author attaches a file')
+  const det = (await call(owner.token, 'GET', `/tickets/${tHr.id}`)).body
+  assert.equal(det.attachments.find(a => a.filename === 'a.txt').message_id, cm.id); ok('the file is linked to its comment')
+  const note = (await call(owner.token, 'POST', `/tickets/${tHr.id}/messages`, { body: 'internal', internal: true, hasFiles: true })).body
+  const nf = (await up(owner.token, tHr.id, 'secret.txt', note.id)).body
+  assert.ok((await call(owner.token, 'GET', `/tickets/${tHr.id}`)).body.attachments.some(a => a.filename === 'secret.txt'))
+  assert.ok(!(await call(owner.token, 'GET', `/tickets/${tHr.id}`)).body.audit.some(a => a.to === 'secret.txt')); ok('internal-note file stays out of the activity log')
+  const unrelated = await call(owner.token, 'GET', `/tickets/${tHr.id}/attachments/${nf.id}`)
+  S(unrelated, 200, 'staff can download an internal-note file')
+  S(await call(alice.token, 'GET', `/tickets/${tHr.id}/attachments/${nf.id}`), 200, 'any staff can download an internal-note file')
+  S(await up(owner.token, tHr.id, 'a.txt', 'no-such-message'), 403, 'unknown comment id is refused')
+
   // ---- projects: an Admin has full access only where they created it or were added
   const halP = (await call(hal.token, 'POST', '/projects', { name: 'HR onboarding', privacy: 'members' })).body
   assert.equal(halP.my_role ?? (await call(hal.token, 'GET', `/projects/${halP.id}`)).body.my_role, 'owner')
