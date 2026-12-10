@@ -75,3 +75,6 @@ Deleting a ticket or task is a soft delete: `deleted_at`/`deleted_by` are set an
 
 ## Files on comments
 A comment can carry files: `POST /api/tickets/:id/messages` with `hasFiles: true` (the body may then be empty), then each file is uploaded with `X-Message-Id` (only the comment author may). Files on an internal note are staff-only: hidden from the ticket detail, download and activity log for Requestors.
+
+## Mentions and comment emails
+Staff can @mention other staff in ticket comments and internal notes (`mentions` on the message, `GET /api/tickets/:id/mentionable`; only staff who can see the ticket). Emails on a comment: the Requestor (public staff comments only), everyone mentioned, the assignee, and staff who commented earlier; a Requestor comment on an unassigned ticket goes to that department's Admins. Never the author. Internal notes never reach the Requestor. Task comments are not covered yet.

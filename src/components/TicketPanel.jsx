@@ -30,6 +30,15 @@ function eventText(a) {
   }
 }
 
+// Shows "@Name" for each mentioned person highlighted inside a comment
+function withMentions(body, mentions = []) {
+  const names = mentions.map(m => m.name).filter(Boolean).sort((a, b) => b.length - a.length)
+  if (!names.length) return body
+  const esc = names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+  return body.split(new RegExp(`(@(?:${esc}))`, 'g')).map((part, i) =>
+    names.some(n => part === `@${n}`) ? <span key={i} className="rounded bg-blue-100 text-blue-700 px-1 font-medium">{part}</span> : part)
+}
+
 export default function TicketPanel({ ticketId, version, users, departments, onClose, onChanged }) {
   const { user } = useAuth()
   const staff = isStaff(user)
@@ -44,6 +53,11 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
   const [replyFiles, setReplyFiles] = useState([])   // files picked for the comment being written
   const replyFileRef = useRef(null)
   const [dragOver, setDragOver] = useState(false)   // a file is being dragged over the comment box
+  const [people, setPeople] = useState([])           // staff who can be @mentioned on this ticket
+  const [mentions, setMentions] = useState([])       // [{id,name}] picked for the comment being written
+  const [mentionQuery, setMentionQuery] = useState(null)   // text typed after "@", or null when the picker is closed
+  const [mentionIdx, setMentionIdx] = useState(0)
+  const replyRef = useRef(null)
   const [internal, setInternal] = useState(false)
   const [sending, setSending] = useState(false)
   const [addingSub, setAddingSub] = useState(false)
@@ -68,6 +82,7 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
 
   useEffect(() => { setData(null); setError(''); setAddingSub(false); setReply(''); setPreviewId(null) }, [ticketId])
   useEffect(() => { load() }, [load, version])
+  useEffect(() => { setPeople([]); setMentions([]); setMentionQuery(null); if (staff) api.tickets.mentionable(ticketId).then(setPeople).catch(() => {}) }, [ticketId, staff])
 
   const run = async (fn) => {
     try { await fn(); await load(); onChanged?.() } catch (e) { notifyError(e) }
@@ -121,12 +136,41 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
     if ((!reply.trim() && !replyFiles.length) || sending) return
     setSending(true)
     try {
-      const msg = await api.tickets.addMessage(ticketId, { body: reply, internal: staff && internal, hasFiles: replyFiles.length > 0 })
-      setReply('')
+      // only people whose @Name is still in the text are notified
+      const mentionIds = mentions.filter(m => reply.includes(`@${m.name}`)).map(m => m.id)
+      const msg = await api.tickets.addMessage(ticketId, { body: reply, internal: staff && internal, hasFiles: replyFiles.length > 0, mentions: mentionIds })
+      setReply(''); setMentions([]); setMentionQuery(null)
       const files = replyFiles; setReplyFiles([])
       for (const f of files) await api.tickets.uploadAttachment(ticketId, f, msg.id)
       await load(); onChanged?.()
     } catch (e) { notifyError(e); await load() } finally { setSending(false) }
+  }
+
+  // @mentions: typing "@" opens a list of staff; picking one inserts "@Name" and remembers who it was
+  const matches = mentionQuery === null ? [] : people.filter(p => p.name.toLowerCase().includes(mentionQuery.toLowerCase())).slice(0, 6)
+  const onReplyChange = (e) => {
+    const v = e.target.value
+    setReply(v)
+    const m = staff && /(^|\s)@(\S{0,30})$/.exec(v.slice(0, e.target.selectionStart))
+    setMentionQuery(m ? m[2] : null); setMentionIdx(0)
+  }
+  const pickMention = (p) => {
+    const el = replyRef.current
+    const caret = el?.selectionStart ?? reply.length
+    const before = reply.slice(0, caret).replace(/@\S{0,30}$/, `@${p.name} `)
+    const next = before + reply.slice(caret)
+    setReply(next); setMentionQuery(null)
+    setMentions(cur => cur.some(m => m.id === p.id) ? cur : [...cur, { id: p.id, name: p.name }])
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(before.length, before.length) })
+  }
+  const onReplyKey = (e) => {
+    if (mentionQuery !== null && matches.length) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setMentionIdx(i => (i + 1) % matches.length); return }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setMentionIdx(i => (i + matches.length - 1) % matches.length); return }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(matches[mentionIdx]); return }
+      if (e.key === 'Escape') { e.preventDefault(); setMentionQuery(null); return }
+    }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendReply()
   }
 
   // paste a screenshot / copied file into the comment box
@@ -424,7 +468,7 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
                     <span className="text-xs text-gray-400">{fmtDateTime(item.m.created_at)}</span>
                     {item.m.internal && <span className="text-[10px] bg-yellow-100 text-yellow-800 rounded px-1.5 py-0.5">🔒 Internal note</span>}
                   </div>
-                  <div className={`mt-1 text-sm whitespace-pre-wrap rounded-lg px-3 py-2 ${item.m.internal ? 'bg-yellow-50 border border-yellow-200 text-yellow-900' : 'bg-gray-50 text-gray-800'}`}>{item.m.body || <span className="italic text-gray-400">Attached {attachments.filter(a => a.message_id === item.m.id).length === 1 ? 'a file' : 'files'}</span>}</div>
+                  <div className={`mt-1 text-sm whitespace-pre-wrap rounded-lg px-3 py-2 ${item.m.internal ? 'bg-yellow-50 border border-yellow-200 text-yellow-900' : 'bg-gray-50 text-gray-800'}`}>{item.m.body ? withMentions(item.m.body, item.m.mentions) : <span className="italic text-gray-400">Attached {attachments.filter(a => a.message_id === item.m.id).length === 1 ? 'a file' : 'files'}</span>}</div>
                   {(() => {
                     const files = attachments.filter(a => a.message_id === item.m.id)
                     const images = files.filter(a => previewInfo(a).kind === 'image')
@@ -461,17 +505,29 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
         className={`border-t px-5 py-3 flex-shrink-0 transition-colors ${dragOver ? 'border-blue-400 bg-blue-50' : 'border-gray-200 bg-white'}`}
         onDragOver={e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDragOver(true) } }}
         onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false) }}
-        onDrop={dropFiles} data-testid="composer">
+        onDrop={dropFiles} data-testid="composer" style={{ position: 'relative' }}>
         <textarea
           aria-label="Add a comment"
           className={`w-full resize-none rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 ${internal ? 'bg-yellow-50 border-yellow-300' : 'border-gray-300'}`}
           rows={2}
           placeholder={dragOver ? 'Drop files to attach…' : internal ? 'Add an internal note (not sent to the requestor)… paste or drop files' : 'Add a comment… paste or drop files'}
           value={reply}
-          onChange={e => setReply(e.target.value)}
+          ref={replyRef}
+          onChange={onReplyChange}
           onPaste={pasteFiles}
-          onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendReply() }}
+          onKeyDown={onReplyKey}
+          onBlur={() => setTimeout(() => setMentionQuery(null), 150)}
         />
+        {mentionQuery !== null && matches.length > 0 && (
+          <ul className="absolute left-5 right-5 bottom-full mb-1 rounded-lg border border-gray-200 bg-white shadow-lg py-1 z-20" role="listbox" data-testid="mention-list">
+            {matches.map((p, i) => (
+              <li key={p.id} role="option" aria-selected={i === mentionIdx} onMouseDown={e => { e.preventDefault(); pickMention(p) }}
+                className={`px-3 py-1.5 text-sm cursor-pointer flex items-center justify-between ${i === mentionIdx ? 'bg-blue-50 text-blue-700' : 'text-gray-800'}`}>
+                <span>{p.name}</span><span className="text-xs text-gray-400 capitalize">{p.role}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {replyFiles.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mt-2" data-testid="reply-files">
             {replyFiles.map((f, i) => (

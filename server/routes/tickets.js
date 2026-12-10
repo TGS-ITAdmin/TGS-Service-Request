@@ -244,6 +244,18 @@ r.patch('/:id', async (req, res) => {
   res.json(updated)
 })
 
+// Staff who can see this ticket (the people who may be @mentioned or emailed about it)
+async function staffOnTicket(t) {
+  const { rows } = await pool.query("SELECT id,name,email,role,dept,perms FROM users WHERE role IN ('owner','admin','manager')")
+  return rows.filter(u => inTicketScope(u, t))
+}
+
+// GET /api/tickets/:id/mentionable — staff the caller can @mention on this ticket
+r.get('/:id/mentionable', requireStaff, async (req, res) => {
+  const t = await loadStaffTicket(req, res); if (!t) return
+  res.json((await staffOnTicket(t)).filter(u => u.id !== req.user.id).map(u => ({ id: u.id, name: u.name, role: u.role, dept: u.dept })))
+})
+
 // POST /api/tickets/:id/messages
 r.post('/:id/messages', async (req, res) => {
   const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
@@ -252,24 +264,37 @@ r.post('/:id/messages', async (req, res) => {
   const { body, internal, hasFiles } = req.body || {}
   if (!body?.trim() && !hasFiles) return res.status(400).json({ error: 'Write a comment or attach a file' })   // files are uploaded right after, against this message
   const staff = isStaff(req.user)
+  const people = await staffOnTicket(t)
+  // @mentions: staff only, and only people who can see this ticket
+  const mentions = !staff ? [] : [...new Set(Array.isArray(req.body.mentions) ? req.body.mentions : [])]
+    .map(id => people.find(u => u.id === id && u.id !== req.user.id)).filter(Boolean).map(u => ({ id: u.id, name: u.name }))
   const msg = {
     id: randomUUID(), ticket_id: t.id, sender_id: req.user.id, sender_name: req.user.name,
     sender_type: staff ? 'staff' : 'requestor', body: (body || '').trim(),
-    internal: !!(staff && internal), created_at: now(),
+    internal: !!(staff && internal), created_at: now(), mentions,
   }
   await pool.query(
-    'INSERT INTO messages (id,ticket_id,sender_id,sender_name,sender_type,body,internal,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-    [msg.id, msg.ticket_id, msg.sender_id, msg.sender_name, msg.sender_type, msg.body, msg.internal, msg.created_at]
+    'INSERT INTO messages (id,ticket_id,sender_id,sender_name,sender_type,body,internal,created_at,mentions) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+    [msg.id, msg.ticket_id, msg.sender_id, msg.sender_name, msg.sender_type, msg.body, msg.internal, msg.created_at, JSON.stringify(mentions)]
   )
   await pool.query('UPDATE tickets SET updated_at = $1 WHERE id = $2', [now(), t.id])
-  // email the other party (not for internal notes)
-  if (!msg.internal) {
-    if (staff && t.req_email) {
-      sendMail({ to: t.req_email, subject: `New reply on ticket #${t.num}: ${t.title}`, html: notificationEmail(t.title, msg.body || 'Sent an attachment.', t.num) })
-    } else if (!staff && t.assignee) {
-      const { rows: [a] } = await pool.query('SELECT email FROM users WHERE id = $1', [t.assignee])
-      if (a?.email) sendMail({ to: a.email, subject: `New reply from ${req.user.name} on ticket #${t.num}`, html: notificationEmail(t.title, msg.body || 'Sent an attachment.', t.num) })
-    }
+
+  // Who is emailed: the Requestor (staff comments only, never internal notes), anyone @mentioned, the assignee, and
+  // staff who commented earlier on this ticket. A Requestor comment on an unassigned ticket goes to the department's Admins.
+  const text = msg.body || 'Sent an attachment.'
+  const subject = `New reply${staff ? '' : ` from ${req.user.name}`} on ticket #${t.num}: ${t.title}`
+  if (staff && !msg.internal && t.req_email && t.requestor_id !== req.user.id) {
+    sendMail({ to: t.req_email, subject: `New reply on ticket #${t.num}: ${t.title}`, html: notificationEmail(t.title, text, t.num) })
+  }
+  const { rows: prior } = await pool.query("SELECT DISTINCT sender_id FROM messages WHERE ticket_id = $1 AND sender_type = 'staff' AND id <> $2", [t.id, msg.id])
+  const ids = new Set([...mentions.map(m => m.id), t.assignee, ...prior.map(p => p.sender_id)])
+  if (!staff && !t.assignee) people.filter(u => u.role === 'admin' && u.dept && u.dept === t.dept).forEach(u => ids.add(u.id))
+  ids.delete(req.user.id)
+  for (const u of people.filter(u => ids.has(u.id) && u.email)) {
+    const mentioned = mentions.some(m => m.id === u.id)
+    sendMail(mentioned
+      ? { to: u.email, subject: `${req.user.name} mentioned you on ticket #${t.num}: ${t.title}`, html: notificationEmail(t.title, text, t.num, `${req.user.name} mentioned you in ${msg.internal ? 'an internal note' : 'a comment'}`) }
+      : { to: u.email, subject: msg.internal ? `New internal note from ${req.user.name} on ticket #${t.num}: ${t.title}` : subject, html: notificationEmail(t.title, text, t.num, msg.internal ? 'Internal note (not visible to the requestor)' : undefined) })
   }
   res.status(201).json(msg)
 })

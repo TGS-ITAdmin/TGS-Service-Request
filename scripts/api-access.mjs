@@ -149,6 +149,26 @@ async function main() {
   S(await call(alice.token, 'GET', `/tickets/${tHr.id}/attachments/${nf.id}`), 200, 'any staff can download an internal-note file')
   S(await up(owner.token, tHr.id, 'a.txt', 'no-such-message'), 403, 'unknown comment id is refused')
 
+  // ---- @mentions and comment emails
+  const tNew = await mk('HMO', 'Mention test')
+  const mailTo = async (to, re) => { for (let i = 0; i < 40; i++) { const log = (await call(owner.token, 'GET', '/emails')).body; const hit = log.filter(e => e.to === to && re.test(e.subject)); if (hit.length) return hit; await new Promise(r => setTimeout(r, 250)) } return [] }
+  const sleep2 = (ms) => new Promise(r => setTimeout(r, ms))
+  const names = (await call(owner.token, 'GET', `/tickets/${tNew.id}/mentionable`)).body.map(p => p.name)
+  assert.ok(names.includes(hal.user.name) && names.includes(ivy.user.name) && !names.includes(owner.user.name)); ok('mentionable lists staff who can see the ticket, not yourself')
+  S(await call(hal.token, 'GET', `/tickets/${tFin.id}/mentionable`), 403, 'cannot list mentionable staff on a ticket outside your scope')
+  const noScope = (await call(owner.token, 'POST', `/tickets/${tFin.id}/messages`, { body: '@hal', mentions: [hal.user.id] })).body
+  assert.deepEqual(noScope.mentions, []); ok('an Admin without access to the ticket cannot be mentioned')
+  const mnote = (await call(hal.token, 'POST', `/tickets/${tNew.id}/messages`, { body: `@${ivy.user.name} please look`, internal: true, mentions: [ivy.user.id, 'not-a-user'] })).body
+  assert.deepEqual(mnote.mentions, [{ id: ivy.user.id, name: ivy.user.name }])
+  assert.ok((await mailTo(ivy.user.email, new RegExp(`${hal.user.name} mentioned you on ticket #${tNew.num}`))).length); ok('mentioned Admin is emailed (internal note)')
+  await sleep2(1500)
+  const log1 = (await call(owner.token, 'GET', '/emails')).body
+  assert.ok(!log1.some(e => e.to === owner.user.email && e.subject.includes(`#${tNew.num}`))); ok('the requestor is not emailed about an internal note')
+  await call(hal.token, 'POST', `/tickets/${tNew.id}/messages`, { body: 'Working on it' })
+  assert.ok((await mailTo(owner.user.email, new RegExp(`New reply on ticket #${tNew.num}`))).length); ok('requestor is emailed about a public staff comment')
+  await call(ivy.token, 'POST', `/tickets/${tNew.id}/messages`, { body: 'Done on my side', internal: true })
+  assert.ok((await mailTo(hal.user.email, new RegExp(`internal note from ${ivy.user.name} on ticket #${tNew.num}`))).length); ok('staff who commented earlier are emailed about later notes')
+
   // ---- projects: an Admin has full access only where they created it or were added
   const halP = (await call(hal.token, 'POST', '/projects', { name: 'HR onboarding', privacy: 'members' })).body
   assert.equal(halP.my_role ?? (await call(hal.token, 'GET', `/projects/${halP.id}`)).body.my_role, 'owner')

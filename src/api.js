@@ -61,6 +61,7 @@ export const api = {
     remove: (id) => req('DELETE', `/tickets/${id}`),
     restore: (id) => req('POST', `/tickets/${id}/restore`),
     addMessage: (id, data) => req('POST', `/tickets/${id}/messages`, data),
+    mentionable: (id) => req('GET', `/tickets/${id}/mentionable`),
     rate: (id, data) => req('POST', `/tickets/${id}/rating`, data),
     addSubtask: (id, data) => req('POST', `/tickets/${id}/subtasks`, data),
     updateSubtask: (id, sid, data) => req('PATCH', `/tickets/${id}/subtasks/${sid}`, data),

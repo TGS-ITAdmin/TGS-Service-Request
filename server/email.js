@@ -70,10 +70,11 @@ export function verificationEmail(name, code) {
     </div>`
 }
 
-export function notificationEmail(title, body, ticketNum) {
+export function notificationEmail(title, body, ticketNum, heading) {
   return `
     <div style="font-family:sans-serif;max-width:480px;margin:auto">
       <h2>🎫 HelpDesk — Ticket #${ticketNum}</h2>
+      ${heading ? `<p style="font-weight:600">${esc(heading)}</p>` : ''}
       <h3>${esc(title)}</h3>
       <p style="background:#f8fafc;padding:12px;border-radius:8px;white-space:pre-wrap">${esc(body)}</p>
       <p style="color:#64748b;font-size:13px">Log in to HelpDesk to reply.</p>
