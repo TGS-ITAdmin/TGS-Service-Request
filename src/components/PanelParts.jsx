@@ -57,3 +57,28 @@ export function AttachmentItem({ ticketId, a, canDelete, onDelete, onOpen, scope
   )
 }
 
+
+// An image attached to a comment, shown inline; click to open the full preview.
+export function CommentImage({ ticketId, a, onOpen, scope = 'tickets' }) {
+  const [src, setSrc] = useState(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let url = null
+    let cancelled = false
+    const info = previewInfo(a)
+    api[scope].downloadAttachment(ticketId, a.id).then(blob => {
+      if (cancelled) return
+      url = URL.createObjectURL(new Blob([blob], { type: info.mime }))
+      setSrc(url)
+    }).catch(() => setFailed(true))
+    return () => { cancelled = true; if (url) URL.revokeObjectURL(url) }
+  }, [ticketId, scope, a.id, a.mime, a.filename])
+  if (failed) return null
+  return (
+    <button onClick={onOpen} title={`${a.filename} — click to enlarge`} className="block rounded-lg overflow-hidden border border-gray-200 bg-gray-50 hover:ring-2 hover:ring-blue-300 max-w-full">
+      {src
+        ? <img src={src} alt={a.filename} className="block max-h-56 max-w-full object-contain" />
+        : <div className="w-40 h-24 flex items-center justify-center text-xs text-gray-400">Loading…</div>}
+    </button>
+  )
+}

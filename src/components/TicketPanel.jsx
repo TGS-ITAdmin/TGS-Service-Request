@@ -9,7 +9,7 @@ import {
   fmtDateTime, fmtSize, previewInfo,
 } from '../lib/meta.js'
 import AttachmentPreview from './AttachmentPreview.jsx'
-import { Field, SectionHeader, FIELD_CTRL, AttachmentItem } from './PanelParts.jsx'
+import { Field, SectionHeader, FIELD_CTRL, AttachmentItem, CommentImage } from './PanelParts.jsx'
 import { CompleteCircle, CircleIcon, IconPlus, IconClose, IconDownload, IconFile, IconClip } from './Icons.jsx'
 
 function eventText(a) {
@@ -425,16 +425,30 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
                     {item.m.internal && <span className="text-[10px] bg-yellow-100 text-yellow-800 rounded px-1.5 py-0.5">🔒 Internal note</span>}
                   </div>
                   <div className={`mt-1 text-sm whitespace-pre-wrap rounded-lg px-3 py-2 ${item.m.internal ? 'bg-yellow-50 border border-yellow-200 text-yellow-900' : 'bg-gray-50 text-gray-800'}`}>{item.m.body || <span className="italic text-gray-400">Attached {attachments.filter(a => a.message_id === item.m.id).length === 1 ? 'a file' : 'files'}</span>}</div>
-                  {attachments.filter(a => a.message_id === item.m.id).length > 0 && (
-                    <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="comment-files">
-                      {attachments.filter(a => a.message_id === item.m.id).map(a => (
-                        <button key={a.id} onClick={() => setPreviewId(a.id)} title={`Preview ${a.filename}`}
-                          className="flex items-center gap-1.5 max-w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-blue-600 hover:bg-blue-50">
-                          <IconClip width={13} height={13} /><span className="truncate max-w-[200px]">{a.filename}</span><span className="text-gray-400">{fmtSize(a.size)}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {(() => {
+                    const files = attachments.filter(a => a.message_id === item.m.id)
+                    const images = files.filter(a => previewInfo(a).kind === 'image')
+                    const others = files.filter(a => previewInfo(a).kind !== 'image')
+                    return files.length > 0 && (
+                      <div className="mt-1.5 space-y-1.5" data-testid="comment-files">
+                        {images.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {images.map(a => <CommentImage key={a.id} ticketId={ticketId} a={a} onOpen={() => setPreviewId(a.id)} />)}
+                          </div>
+                        )}
+                        {others.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {others.map(a => (
+                              <button key={a.id} onClick={() => setPreviewId(a.id)} title={`Preview ${a.filename}`}
+                                className="flex items-center gap-1.5 max-w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-blue-600 hover:bg-blue-50">
+                                <IconClip width={13} height={13} /><span className="truncate max-w-[200px]">{a.filename}</span><span className="text-gray-400">{fmtSize(a.size)}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })()}
                 </div>
               </div>
             ))}
