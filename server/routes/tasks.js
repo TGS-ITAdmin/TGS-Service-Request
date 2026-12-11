@@ -323,6 +323,37 @@ r.delete('/:id/collaborators/:uid', async (req, res) => {
   res.json({ ok: true })
 })
 
+// POST /api/tasks/:id/collaborators — add a collaborator by hand (same effect as @mentioning them)
+r.post('/:id/collaborators', async (req, res) => {
+  const ctx = await loadTask(req, res); if (!ctx) return
+  const u = (await allStaff()).find(x => x.id === req.body?.user_id)
+  if (!u) return res.status(400).json({ error: 'Pick an Owner, Admin or Manager' })
+  await pool.query('UPDATE tasks SET collaborators = (SELECT ARRAY(SELECT DISTINCT unnest(collaborators || $1::text[]))) WHERE id = $2', [[u.id], ctx.task.id])
+  res.status(201).json({ ok: true })
+})
+
+// PATCH/DELETE /api/tasks/:id/messages/:mid — people correct or remove their own comments
+async function ownTaskMessage(req, res) {
+  const ctx = await loadTask(req, res); if (!ctx) return null
+  const { rows: [m] } = await pool.query('SELECT * FROM task_messages WHERE id = $1 AND task_id = $2', [req.params.mid, ctx.task.id])
+  if (!m) { res.status(404).json({ error: 'Comment not found' }); return null }
+  if (m.sender_id !== req.user.id) { res.status(403).json({ error: 'You can only change your own comments' }); return null }
+  return m
+}
+r.patch('/:id/messages/:mid', async (req, res) => {
+  const m = await ownTaskMessage(req, res); if (!m) return
+  const body = (req.body?.body || '').trim()
+  if (!body) return res.status(400).json({ error: 'A comment cannot be empty' })
+  const mentions = (m.mentions || []).filter(x => body.includes(x.name))
+  const { rows: [u] } = await pool.query('UPDATE task_messages SET body = $1, mentions = $2, edited_at = $3 WHERE id = $4 RETURNING *', [body, JSON.stringify(mentions), now(), m.id])
+  res.json(u)
+})
+r.delete('/:id/messages/:mid', async (req, res) => {
+  const m = await ownTaskMessage(req, res); if (!m) return
+  await pool.query('DELETE FROM task_messages WHERE id = $1', [m.id])
+  res.json({ ok: true })
+})
+
 r.post('/:id/messages', async (req, res) => {
   const ctx = await loadTask(req, res); if (!ctx) return
   const body = String(req.body?.body || '').trim().slice(0, 10000)

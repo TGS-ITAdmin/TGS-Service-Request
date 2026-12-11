@@ -8,7 +8,7 @@ import {
   PRIORITIES, PRIORITY_META, STATUSES, STATUS_META, isDone,
   fmtDateTime, fmtSize, previewInfo,
 } from '../lib/meta.js'
-import { withMentions } from './Mentions.jsx'
+import { withMentions, OwnComment, CollaboratorsField } from './Mentions.jsx'
 import AttachmentPreview from './AttachmentPreview.jsx'
 import { Field, SectionHeader, FIELD_CTRL, AttachmentItem, CommentImage } from './PanelParts.jsx'
 import { CompleteCircle, CircleIcon, IconPlus, IconClose, IconDownload, IconFile, IconClip } from './Icons.jsx'
@@ -279,6 +279,14 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
               )}
             </Field>
           )}
+          {staff && (
+            <Field label="Collaborators">
+              <CollaboratorsField collaborators={collaborators} staff={users.filter(u => u.role !== 'requestor' && u.id !== t.assignee)}
+                canRemove={c => c.id === user?.id || canDeleteTicket(user, t)}
+                onAdd={uid => api.tickets.addCollaborator(ticketId, uid).then(load).catch(e => setError(e.message))}
+                onRemove={c => api.tickets.removeCollaborator(ticketId, c.id).then(load).catch(e => setError(e.message))} />
+            </Field>
+          )}
           <Field label="Due date">
             {canEdit ? (
               <div className="flex items-center gap-1">
@@ -329,20 +337,6 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
               <div className="min-w-0"><div className="truncate">{t.req_name}</div><div className="text-xs text-gray-400 truncate">{t.req_email}</div></div>
             </div>
           </Field>
-          {collaborators.length > 0 && (
-            <Field label="Collaborators">
-              <div className="px-2 flex flex-wrap gap-1.5">
-                {collaborators.map(c => (
-                  <span key={c.id} className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 rounded-full pl-2 pr-1 py-0.5">
-                    {c.name}
-                    {(c.id === user?.id || canDeleteTicket(user, t)) && (
-                      <button type="button" aria-label={`Remove ${c.name}`} title="Remove collaborator" className="w-4 h-4 rounded-full hover:bg-blue-100 leading-none" onClick={() => api.tickets.removeCollaborator(ticketId, c.id).then(load).catch(e => setError(e.message))}>×</button>
-                    )}
-                  </span>
-                ))}
-              </div>
-            </Field>
-          )}
           <Field label="Created"><span className="px-2 text-sm text-gray-600">{fmtDateTime(t.created_at)}</span></Field>
           {t.resolved_at && done && <Field label="Resolved"><span className="px-2 text-sm text-gray-600">{fmtDateTime(t.resolved_at)}</span></Field>}
         </div>
@@ -474,7 +468,11 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
                     <span className="text-xs text-gray-400">{fmtDateTime(item.m.created_at)}</span>
                     {item.m.internal && <span className="text-[10px] bg-yellow-100 text-yellow-800 rounded px-1.5 py-0.5">🔒 Internal note</span>}
                   </div>
+                  <OwnComment mine={item.m.sender_id === user?.id} body={item.m.body} editedAt={item.m.edited_at}
+                    onSave={body => api.tickets.editMessage(ticketId, item.m.id, body).then(load)}
+                    onDelete={() => api.tickets.deleteMessage(ticketId, item.m.id).then(load).catch(e => setError(e.message))}>
                   <div className={`mt-1 text-sm whitespace-pre-wrap rounded-lg px-3 py-2 ${item.m.internal ? 'bg-yellow-50 border border-yellow-200 text-yellow-900' : 'bg-gray-50 text-gray-800'}`}>{item.m.body ? withMentions(item.m.body, item.m.mentions) : <span className="italic text-gray-400">Attached {attachments.filter(a => a.message_id === item.m.id).length === 1 ? 'a file' : 'files'}</span>}</div>
+                  </OwnComment>
                   {(() => {
                     const files = attachments.filter(a => a.message_id === item.m.id)
                     const images = files.filter(a => previewInfo(a).kind === 'image')

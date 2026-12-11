@@ -6,7 +6,7 @@ import { useAuth } from '../AuthContext.jsx'
 import { PRIORITIES, PRIORITY_META, fmtDateTime, formatDue, DUE_TONE } from '../lib/meta.js'
 import { describeRecurrence, RECUR_UNITS } from '../../shared/projects.js'
 import { taskStateOf } from '../../shared/taskState.js'
-import { withMentions, useMentionInput } from './Mentions.jsx'
+import { withMentions, useMentionInput, OwnComment, CollaboratorsField } from './Mentions.jsx'
 import AttachmentPreview from './AttachmentPreview.jsx'
 import { Field, SectionHeader, FIELD_CTRL, AttachmentItem } from './PanelParts.jsx'
 import { CircleIcon, CompleteCircle, IconPlus, IconClose, IconClip } from './Icons.jsx'
@@ -191,6 +191,12 @@ export default function TaskPanel({ taskId, version, users, projects, context, c
             </select>
           </div>
         </Field>
+        <Field label="Collaborators">
+          <CollaboratorsField collaborators={data.collaborators || []} staff={staffUsers.filter(u => u.id !== t.assignee)}
+            canRemove={() => true}
+            onAdd={uid => run(() => api.tasks.addCollaborator(taskId, uid))}
+            onRemove={c => run(() => api.tasks.removeCollaborator(taskId, c.id))} />
+        </Field>
         <Field label="Due date">
           <div className="flex items-center gap-1">
             <input aria-label="Due date" type="date" className={FIELD_CTRL + ' w-auto'} value={t.due_date || ''} onChange={e => patch({ due_date: e.target.value || null })} />
@@ -229,18 +235,6 @@ export default function TaskPanel({ taskId, version, users, projects, context, c
               onSave={(v) => run(() => api.projects.setFieldValue(context.project.id, context.item.item_id, f.id, v))} />
           </Field>
         ))}
-        {(data.collaborators || []).length > 0 && (
-          <Field label="Collaborators">
-            <div className="px-2 flex flex-wrap gap-1.5">
-              {data.collaborators.map(c => (
-                <span key={c.id} className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 rounded-full pl-2 pr-1 py-0.5">
-                  {c.name}
-                  <button type="button" aria-label={`Remove ${c.name}`} title="Remove collaborator" className="w-4 h-4 rounded-full hover:bg-blue-100 leading-none" onClick={() => run(() => api.tasks.removeCollaborator(taskId, c.id))}>×</button>
-                </span>
-              ))}
-            </div>
-          </Field>
-        )}
         <Field label="Projects">
           <div className="space-y-1">
             {homes.map(h => (
@@ -341,7 +335,11 @@ export default function TaskPanel({ taskId, version, users, projects, context, c
               <Avatar name={item.m.sender_name} color={userById[item.m.sender_id]?.color || '#2563eb'} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2"><span className="text-sm font-semibold text-gray-900">{item.m.sender_name}</span><span className="text-xs text-gray-400">{fmtDateTime(item.m.created_at)}</span></div>
+                <OwnComment mine={item.m.sender_id === user?.id} body={item.m.body} editedAt={item.m.edited_at}
+                  onSave={body => api.tasks.editMessage(taskId, item.m.id, body).then(() => { load(); onChanged?.() })}
+                  onDelete={() => run(() => api.tasks.deleteMessage(taskId, item.m.id))}>
                 <div className="mt-1 text-sm whitespace-pre-wrap rounded-lg px-3 py-2 bg-gray-50 text-gray-800">{withMentions(item.m.body, item.m.mentions)}</div>
+                </OwnComment>
               </div>
             </div>
           ))}

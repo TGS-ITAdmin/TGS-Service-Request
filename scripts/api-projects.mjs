@@ -197,7 +197,17 @@ async function main() {
   assert.equal((await call(alice.token, 'DELETE', `/tasks/${ht.task_id}`)).status, 403); ok('collaborator cannot delete the task')
   assert.equal((await call(alice.token, 'POST', `/tasks/${ht.task_id}/messages`, { body: 'seen' })).status, 201)
   assert.equal((await call(alice.token, 'DELETE', `/tasks/${ht.task_id}/collaborators/${alice.user.id}`)).status, 200)
-  assert.equal((await call(alice.token, 'GET', `/tasks/${ht.task_id}/mentionable`)).status, 404)
+  assert.equal((await call(alice.token, 'GET', `/tasks/${ht.task_id}`)).status, 404)
+  assert.equal((await call(bob.token, 'POST', `/tasks/${ht.task_id}/collaborators`, { user_id: alice.user.id })).status, 201)
+  assert.equal((await call(alice.token, 'GET', `/tasks/${ht.task_id}`)).status, 200); ok('add a task collaborator by hand')
+  const myMsg = (await call(alice.token, 'POST', `/tasks/${ht.task_id}/messages`, { body: 'oops' })).body
+  assert.equal((await call(bob.token, 'PATCH', `/tasks/${ht.task_id}/messages/${myMsg.id}`, { body: 'x' })).status, 403)
+  const ed = await call(alice.token, 'PATCH', `/tasks/${ht.task_id}/messages/${myMsg.id}`, { body: 'corrected' })
+  assert.equal(ed.status, 200); assert.ok(ed.body.edited_at)
+  assert.equal((await call(bob.token, 'DELETE', `/tasks/${ht.task_id}/messages/${myMsg.id}`)).status, 403)
+  assert.equal((await call(alice.token, 'DELETE', `/tasks/${ht.task_id}/messages/${myMsg.id}`)).status, 200)
+  assert.ok(!(await call(bob.token, 'GET', `/tasks/${ht.task_id}`)).body.messages.some(m => m.id === myMsg.id)); ok('edit and delete own task comments')
+  assert.equal((await call(alice.token, 'GET', `/tasks/${ht.task_id}/mentionable`)).status, 200)
 
   // files on comments: requestors attach to their own comments and never see an internal note's files
   const upMsg = (tok, tid, name, mid) => fetch(`${BASE}/tickets/${tid}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/octet-stream', 'X-Filename': name, ...(mid ? { 'X-Message-Id': mid } : {}) }, body: Buffer.from('hello') }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
@@ -236,4 +246,4 @@ async function main() {
   console.log(`\n${pass} API checks passed`)
 }
 
-main().then(() => { server.kill(); process.exit(0) }).catch(e => { console.error('\nFAILED:', e.message); server.kill(); process.exit(1) })
+main().then(() => { server.kill(); process.exit(0) }).catch(e => { console.error('\nFAILED:', e.stack.split('\n').slice(0,4).join('\n')); server.kill(); process.exit(1) })

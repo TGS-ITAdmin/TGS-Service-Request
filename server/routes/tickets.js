@@ -311,6 +311,44 @@ r.post('/:id/messages', async (req, res) => {
   res.status(201).json(msg)
 })
 
+// POST /api/tickets/:id/collaborators — staff add a collaborator by hand (same effect as @mentioning them)
+r.post('/:id/collaborators', requireStaff, async (req, res) => {
+  const t = await loadStaffTicket(req, res); if (!t) return
+  const u = (await allStaff()).find(x => x.id === req.body?.user_id)
+  if (!u) return res.status(400).json({ error: 'Pick an Owner, Admin or Manager' })
+  if (!(t.collaborators || []).includes(u.id)) {
+    await pool.query('UPDATE tickets SET collaborators = array_append(collaborators, $1) WHERE id = $2', [u.id, t.id])
+    await addAudit(t.id, { actor: req.user.name, action: 'changed', field: 'Collaborators', from: null, to: `added ${u.name}` })
+  }
+  res.status(201).json({ ok: true })
+})
+
+// PATCH/DELETE /api/tickets/:id/messages/:mid — people correct or remove their own comments
+async function ownMessage(req, res) {
+  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
+  if (!t) { res.status(404).json({ error: 'Not found' }); return null }
+  if (!ticketVisible(req.user, t)) { res.status(403).json({ error: 'Forbidden' }); return null }
+  const { rows: [m] } = await pool.query('SELECT * FROM messages WHERE id = $1 AND ticket_id = $2', [req.params.mid, t.id])
+  if (!m) { res.status(404).json({ error: 'Comment not found' }); return null }
+  if (m.sender_id !== req.user.id) { res.status(403).json({ error: 'You can only change your own comments' }); return null }
+  return { t, m }
+}
+r.patch('/:id/messages/:mid', async (req, res) => {
+  const c = await ownMessage(req, res); if (!c) return
+  const body = (req.body?.body || '').trim()
+  const { rows: [files] } = await pool.query('SELECT COUNT(*)::int AS n FROM attachments WHERE message_id = $1', [c.m.id])
+  if (!body && !files.n) return res.status(400).json({ error: 'A comment cannot be empty' })
+  const mentions = (c.m.mentions || []).filter(x => body.includes(x.name))
+  const { rows: [m] } = await pool.query('UPDATE messages SET body = $1, mentions = $2, edited_at = $3 WHERE id = $4 RETURNING *', [body, JSON.stringify(mentions), now(), c.m.id])
+  res.json(m)
+})
+r.delete('/:id/messages/:mid', async (req, res) => {
+  const c = await ownMessage(req, res); if (!c) return
+  await pool.query('DELETE FROM attachments WHERE message_id = $1', [c.m.id])
+  await pool.query('DELETE FROM messages WHERE id = $1', [c.m.id])
+  res.json({ ok: true })
+})
+
 // POST /api/tickets/:id/rating — requestor rates after resolution
 r.post('/:id/rating', async (req, res) => {
   const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])

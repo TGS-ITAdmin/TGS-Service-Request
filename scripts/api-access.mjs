@@ -165,8 +165,8 @@ async function main() {
   assert.deepEqual(fin.body.collaborators.map(c => c.id), [hal.user.id])
   S(await call(hal.token, 'POST', `/tickets/${tFin.id}/messages`, { body: 'on it' }), 201, 'collaborator can comment')
   assert.ok((await call(hal.token, 'GET', '/tickets')).body.some(x => x.id === tFin.id)); ok('collaborator sees the ticket in the list')
-  const otherFin = await mk('Payroll', 'Other finance')
-  S(await call(hal.token, 'GET', `/tickets/${otherFin.id}`), 404, 'collaborator still cannot open other tickets of that department')
+  const otherFin = await mk('Payroll Dispute', 'Other finance')
+  S(await call(hal.token, 'GET', `/tickets/${otherFin.id}`), 403, 'collaborator still cannot open other tickets of that department')
   S(await call(hal.token, 'DELETE', `/tickets/${tFin.id}`), 403, 'collaborator cannot delete the ticket')
   S(await call(hal.token, 'DELETE', `/tickets/${tFin.id}/collaborators/${ivy.user.id}`), 403, 'collaborator cannot remove others')
   S(await call(owner.token, 'DELETE', `/tickets/${tFin.id}/collaborators/${hal.user.id}`), 200, 'Owner removes the collaborator')
@@ -181,6 +181,21 @@ async function main() {
   assert.ok((await mailTo(owner.user.email, new RegExp(`New reply on ticket #${tNew.num}`))).length); ok('requestor is emailed about a public staff comment')
   await call(ivy.token, 'POST', `/tickets/${tNew.id}/messages`, { body: 'Done on my side', internal: true })
   assert.ok((await mailTo(hal.user.email, new RegExp(`internal note from ${ivy.user.name} on ticket #${tNew.num}`))).length); ok('staff who commented earlier are emailed about later notes')
+
+  // ---- add a collaborator by hand; edit and delete own comments
+  const hand = await mk('Payroll Dispute', 'Manual collab')
+  S(await call(hal.token, 'POST', `/tickets/${hand.id}/collaborators`, { user_id: hal.user.id }), 403, 'out-of-scope Admin cannot add collaborators')
+  S(await call(owner.token, 'POST', `/tickets/${hand.id}/collaborators`, { user_id: hal.user.id }), 201, 'Owner adds a collaborator')
+  S(await call(hal.token, 'GET', `/tickets/${hand.id}`), 200, 'added collaborator can open the ticket')
+  S(await call(owner.token, 'POST', `/tickets/${hand.id}/collaborators`, { user_id: 'nobody' }), 400, 'must be a staff member')
+  const own = (await call(hal.token, 'POST', `/tickets/${hand.id}/messages`, { body: 'typo here' })).body
+  S(await call(owner.token, 'PATCH', `/tickets/${hand.id}/messages/${own.id}`, { body: 'hijack' }), 403, 'cannot edit someone else\'s comment')
+  S(await call(owner.token, 'DELETE', `/tickets/${hand.id}/messages/${own.id}`), 403, 'cannot delete someone else\'s comment')
+  const ed = await call(hal.token, 'PATCH', `/tickets/${hand.id}/messages/${own.id}`, { body: 'fixed text' })
+  S(ed, 200, 'author edits own comment'); assert.equal(ed.body.body, 'fixed text'); assert.ok(ed.body.edited_at)
+  S(await call(hal.token, 'PATCH', `/tickets/${hand.id}/messages/${own.id}`, { body: '  ' }), 400, 'empty edit refused')
+  S(await call(hal.token, 'DELETE', `/tickets/${hand.id}/messages/${own.id}`), 200, 'author deletes own comment')
+  assert.ok(!(await call(owner.token, 'GET', `/tickets/${hand.id}`)).body.messages.some(m => m.id === own.id)); ok('edit and delete own ticket comments')
 
   // ---- projects: an Admin has full access only where they created it or were added
   const halP = (await call(hal.token, 'POST', '/projects', { name: 'HR onboarding', privacy: 'members' })).body

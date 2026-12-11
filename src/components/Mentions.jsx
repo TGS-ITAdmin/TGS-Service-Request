@@ -60,3 +60,58 @@ export function useMentionInput(people) {
     reset: () => { setText(''); setPicked([]); setQuery(null) },
   }
 }
+
+// Wraps a comment bubble: the author gets Edit / Delete links under it, and Edit swaps the bubble for a small editor.
+export function OwnComment({ mine, body, editedAt, onSave, onDelete, children }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  if (editing) {
+    const save = async () => { setBusy(true); try { await onSave(draft); setEditing(false) } finally { setBusy(false) } }
+    return (
+      <div className="mt-1">
+        <textarea aria-label="Edit comment" autoFocus rows={3} value={draft} onChange={e => setDraft(e.target.value)} className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <div className="mt-1 flex gap-2">
+          <button type="button" disabled={busy} onClick={save} className="text-xs bg-blue-600 text-white rounded px-2.5 py-1 hover:bg-blue-700 disabled:opacity-50">Save</button>
+          <button type="button" onClick={() => setEditing(false)} className="text-xs text-gray-600 hover:text-gray-900 px-2 py-1">Cancel</button>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <>
+      {children}
+      {(mine || editedAt) && (
+        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-gray-400">
+          {editedAt && <span>edited</span>}
+          {mine && <button type="button" className="hover:text-blue-600" onClick={() => { setDraft(body || ''); setEditing(true) }}>Edit</button>}
+          {mine && <button type="button" className="hover:text-red-600" onClick={() => { if (confirm('Delete this comment? This cannot be undone.')) onDelete() }}>Delete</button>}
+        </div>
+      )}
+    </>
+  )
+}
+
+// Collaborator chips plus an "Add collaborator" picker (staff only), shown right below the Assignee
+export function CollaboratorsField({ collaborators, staff, onAdd, onRemove, canRemove }) {
+  const have = new Set(collaborators.map(c => c.id))
+  const options = staff.filter(u => !have.has(u.id))
+  return (
+    <div className="space-y-1">
+      {collaborators.length > 0 && (
+        <div className="px-2 flex flex-wrap gap-1.5">
+          {collaborators.map(c => (
+            <span key={c.id} className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 rounded-full pl-2 pr-1 py-0.5">
+              {c.name}
+              {canRemove(c) && <button type="button" aria-label={`Remove ${c.name}`} title="Remove collaborator" className="w-4 h-4 rounded-full hover:bg-blue-100 leading-none" onClick={() => onRemove(c)}>×</button>}
+            </span>
+          ))}
+        </div>
+      )}
+      <select aria-label="Add collaborator" className="w-full text-sm border border-transparent hover:border-gray-300 rounded px-2 py-1 bg-transparent text-gray-500" value="" onChange={e => e.target.value && onAdd(e.target.value)}>
+        <option value="">Add collaborator…</option>
+        {options.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+      </select>
+    </div>
+  )
+}
