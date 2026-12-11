@@ -13,7 +13,7 @@ import { AuthProvider, useAuth, isStaff, isAdmin } from './AuthContext.jsx'
 import { Avatar } from './components/Badge.jsx'
 
 function Shell() {
-  const { user, checking, unreachable, retry, logout } = useAuth()
+  const { user, checking, unreachable, retry, logout, viewing, canViewAs, startViewAs, stopViewAs } = useAuth()
   const [page, setPage] = useState('dashboard')
   const [selectedTicket, setSelectedTicket] = useState(null)
   const [selectedProject, setSelectedProject] = useState(null)
@@ -62,7 +62,14 @@ function Shell() {
   ]
 
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden">
+    <div className="flex flex-col h-screen">
+    {viewing && (
+      <div className="bg-amber-400 text-amber-950 text-sm px-4 py-1.5 flex items-center gap-3 flex-shrink-0" role="status">
+        <span>👁 Viewing as <strong>{user.name}</strong> ({user.role}) — view only, nothing can be added or changed.</span>
+        <button onClick={stopViewAs} className="ml-auto bg-amber-950 text-white rounded px-2.5 py-0.5 text-xs hover:bg-black">Back to my account</button>
+      </div>
+    )}
+    <div className="flex flex-1 min-h-0 bg-gray-50 overflow-hidden">
       {/* Sidebar */}
       <nav className="w-56 bg-slate-900 flex flex-col flex-shrink-0">
         <div className="px-5 py-5 border-b border-slate-800">
@@ -113,12 +120,14 @@ function Shell() {
         <div className="px-3 py-4 border-t border-slate-800">
           <button
             onClick={() => setShowNew(true)}
+            disabled={!!viewing}
             className="w-full btn bg-blue-600 text-white hover:bg-blue-500 justify-center"
           >
             ＋ New Ticket
           </button>
         </div>
 
+        {canViewAs && <ViewAsPicker onPick={startViewAs} />}
         <div className="px-5 py-3 border-t border-slate-800">
           <div className="flex items-center gap-2">
             <Avatar name={user.name} color={user.color} />
@@ -126,7 +135,7 @@ function Shell() {
               <div className="text-white text-xs font-medium truncate">{user.name}</div>
               <div className="text-slate-500 text-xs truncate">{user.email}</div>
             </div>
-            <button onClick={() => setShowPassword(true)} className="ml-auto text-slate-500 hover:text-white text-xs" title="Change password">🔑</button>
+            <button onClick={() => setShowPassword(true)} disabled={!!viewing} className="ml-auto text-slate-500 hover:text-white text-xs" title="Change password">🔑</button>
             <button onClick={logout} className="text-slate-500 hover:text-white text-xs" title="Sign out">⎋</button>
           </div>
         </div>
@@ -151,6 +160,23 @@ function Shell() {
 
       {showPassword && <ChangePassword onClose={() => setShowPassword(false)} />}
       {showNew && <NewTicket onClose={() => setShowNew(false)} onCreated={handleNewCreated} />}
+    </div>
+    </div>
+  )
+}
+
+// Owner only: pick a person to see the app through their eyes (read-only)
+function ViewAsPicker({ onPick }) {
+  const { user } = useAuth()
+  const [people, setPeople] = useState([])
+  useEffect(() => { api.users.list().then(setPeople).catch(() => {}) }, [])
+  return (
+    <div className="px-5 py-2 border-t border-slate-800">
+      <label className="block text-[10px] uppercase tracking-wide text-slate-500 mb-1" htmlFor="view-as">👁 View as (read-only)</label>
+      <select id="view-as" aria-label="View as" className="w-full text-xs bg-slate-800 text-slate-200 rounded px-2 py-1" value="" onChange={e => e.target.value && onPick(e.target.value)}>
+        <option value="">Choose a person…</option>
+        {people.filter(p => p.id !== user.id).map(p => <option key={p.id} value={p.id}>{p.name} · {p.role}</option>)}
+      </select>
     </div>
   )
 }

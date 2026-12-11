@@ -13,6 +13,13 @@ function rejected(res, path, hadToken, err) {
   return e
 }
 
+// "View as" (Owner only): every request carries X-View-As, and the server answers read-only as that user.
+const VIEW_KEY = 'hd_view_as'
+export const viewAs = {
+  get: () => { try { return sessionStorage.getItem(VIEW_KEY) } catch { return null } },
+  set: (id) => { try { id ? sessionStorage.setItem(VIEW_KEY, id) : sessionStorage.removeItem(VIEW_KEY) } catch {} },
+}
+
 export const authToken = {
   get: () => localStorage.getItem(TOKEN_KEY),
   set: (t) => t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY),
@@ -23,6 +30,11 @@ async function req(method, path, body) {
   const headers = {}
   if (body) headers['Content-Type'] = 'application/json'
   if (token) headers['Authorization'] = `Bearer ${token}`
+  const as = viewAs.get()
+  if (as) {
+    headers['X-View-As'] = as
+    if (method !== 'GET') throw new Error('View-only mode: switch back to your own account to make changes')
+  }
   const res = await fetch(BASE + path, {
     method,
     headers,
@@ -35,9 +47,10 @@ async function req(method, path, body) {
 
 async function rawFetch(method, path, { body, headers } = {}) {
   const token = authToken.get()
+  if (viewAs.get() && method !== 'GET') throw new Error('View-only mode: switch back to your own account to make changes')
   const res = await fetch(BASE + path, {
     method,
-    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(viewAs.get() ? { 'X-View-As': viewAs.get() } : {}), ...headers },
     body,
   })
   if (!res.ok) throw rejected(res, path, !!token, await res.json().catch(() => ({ error: res.statusText })))

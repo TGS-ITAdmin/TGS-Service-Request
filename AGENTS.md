@@ -84,3 +84,6 @@ Staff can @mention other staff in ticket comments and internal notes (`mentions`
 
 ## Collaborators by hand, and editing comments
 `POST /api/tickets|tasks/:id/collaborators {user_id}` adds a collaborator (same effect as an @mention); the panels show a "Collaborators" row with an "Add collaborator…" picker right below Assignee. Authors can correct or remove their own comments: `PATCH|DELETE /api/tickets|tasks/:id/messages/:mid` (author only, even the Owner cannot edit others'). Editing sets `edited_at` (shown as "edited"), keeps mentions whose name is still in the text and sends no new emails; deleting a ticket comment also deletes its files. There is no history of the old text.
+
+## View as (Owner)
+The Owner picks a person under "View as" (sidebar) and sees the app through their eyes, read-only. The client sends `X-View-As: <userId>`; `requireAuth` swaps `req.user` for that person for GET/HEAD requests only and answers 403 to anything else. Only the real Owner may use it (others get 403). `/auth/me` returns `view_as` (when active) and `can_view_as`. The choice lives in sessionStorage and starts/ends with a page reload; a yellow banner offers "Back to my account".

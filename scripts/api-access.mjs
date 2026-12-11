@@ -182,6 +182,20 @@ async function main() {
   await call(ivy.token, 'POST', `/tickets/${tNew.id}/messages`, { body: 'Done on my side', internal: true })
   assert.ok((await mailTo(hal.user.email, new RegExp(`internal note from ${ivy.user.name} on ticket #${tNew.num}`))).length); ok('staff who commented earlier are emailed about later notes')
 
+  // ---- Owner "View as": read-only, through another person's eyes
+  const asReq = (tok, as, method, path, body) => fetch(`${BASE}${path}`, { method, headers: { Authorization: `Bearer ${tok}`, 'X-View-As': as, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  const vMe = await asReq(owner.token, hal.user.id, 'GET', '/auth/me')
+  S(vMe, 200, 'Owner can view as another user'); assert.equal(vMe.body.user.id, hal.user.id); assert.equal(vMe.body.view_as.by.id, owner.user.id)
+  const vSeen = (await asReq(owner.token, hal.user.id, 'GET', '/tickets')).body
+  const vDirect = (await call(hal.token, 'GET', '/tickets')).body
+  assert.deepEqual(vSeen.map(x => x.id).sort(), vDirect.map(x => x.id).sort()); ok('view-as shows exactly what that person sees')
+  S(await asReq(owner.token, hal.user.id, 'POST', `/tickets/${tNew.id}/messages`, { body: 'nope' }), 403, 'view-as cannot comment')
+  S(await asReq(owner.token, hal.user.id, 'PATCH', `/tickets/${tNew.id}`, { title: 'nope' }), 403, 'view-as cannot edit')
+  S(await asReq(owner.token, hal.user.id, 'DELETE', `/tickets/${tNew.id}`), 403, 'view-as cannot delete')
+  S(await asReq(owner.token, 'no-such-user', 'GET', '/tickets'), 400, 'unknown user')
+  S(await asReq(hal.token, owner.user.id, 'GET', '/tickets'), 403, 'only the Owner can view as someone else')
+  assert.equal((await call(owner.token, 'GET', '/auth/me')).body.can_view_as, true); ok('view-only, Owner only')
+
   // ---- add a collaborator by hand; edit and delete own comments
   const hand = await mk('Payroll Dispute', 'Manual collab')
   S(await call(hal.token, 'POST', `/tickets/${hand.id}/collaborators`, { user_id: hal.user.id }), 403, 'out-of-scope Admin cannot add collaborators')

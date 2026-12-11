@@ -1,5 +1,5 @@
-import { createContext, useContext, useReducer, useEffect, useCallback, useRef } from 'react'
-import { api, authToken, setUnauthorizedHandler } from './api.js'
+import { createContext, useContext, useReducer, useEffect, useCallback, useRef, useState } from 'react'
+import { api, authToken, viewAs, setUnauthorizedHandler } from './api.js'
 import { sessionReducer, initialSession } from './lib/session.js'
 import { ROLES, ROLE_RANK, STAFF_ROLES, ADMIN_ROLES, isStaffRole, isAdminRole, canManageRole, assignableRoles, IT_DEPT, PERMS, PERM_LABEL, isIT, canManageAccounts, hasPerm, canSetPerms, canDeleteTicket } from '../shared/roles.js'
 
@@ -11,19 +11,27 @@ const AuthContext = createContext(null)
 // Sign-in session: checking → anonymous | authenticated | unreachable. See shared/session.js for every legal move.
 export function AuthProvider({ children }) {
   const [state, dispatch] = useReducer(sessionReducer, undefined, initialSession)
+  const [viewInfo, setViewInfo] = useState({ viewing: null, can: false })
   const statusRef = useRef(state.status)
   statusRef.current = state.status
 
   const boot = useCallback(() => {
     if (!authToken.get()) { dispatch({ type: 'boot_no_session' }); return }
     api.auth.me()
-      .then(({ user }) => dispatch({ type: 'boot_ok', user }))
+      .then(({ user, view_as, can_view_as }) => { setViewInfo({ viewing: view_as, can: !!can_view_as }); dispatch({ type: 'boot_ok', user }) })
       .catch((e) => {
+        if (viewAs.get() && e.status === 400) { viewAs.set(null); window.location.reload(); return }
         if (e.status === 401) { authToken.set(null); dispatch({ type: 'boot_rejected' }) }
         else dispatch({ type: 'boot_unreachable' })      // network blip / server restarting: keep the token, offer Retry
       })
   }, [])
   useEffect(() => { boot() }, [boot])
+
+  // Learn whether this session may use "View as" (also right after signing in)
+  useEffect(() => {
+    if (state.status !== 'authenticated') return
+    api.auth.me().then(({ view_as, can_view_as }) => setViewInfo({ viewing: view_as, can: !!can_view_as })).catch(() => {})
+  }, [state.status, state.user?.id])
 
   // Any API call the server rejects with 401 (while we hold a token) ends the session cleanly.
   useEffect(() => {
@@ -44,9 +52,13 @@ export function AuthProvider({ children }) {
   }, [setSession])
 
   const logout = useCallback(() => {
-    authToken.set(null)
+    authToken.set(null); viewAs.set(null)
     dispatch({ type: 'logout' })
   }, [])
+
+  // Owner only: see the app as another person (read-only). A reload gives a clean start for the new point of view.
+  const startViewAs = useCallback((id) => { viewAs.set(id); window.location.reload() }, [])
+  const stopViewAs = useCallback(() => { viewAs.set(null); window.location.reload() }, [])
 
   const retry = useCallback(() => { dispatch({ type: 'retry' }); boot() }, [boot])
 
@@ -54,7 +66,7 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider value={{
       user: state.user, status: state.status, notice: state.notice,
       checking: state.status === 'checking', unreachable: state.status === 'unreachable',
-      login, logout, setSession, retry,
+      login, logout, setSession, retry, viewing: viewInfo.viewing, canViewAs: viewInfo.can, startViewAs, stopViewAs,
     }}>
       {children}
     </AuthContext.Provider>

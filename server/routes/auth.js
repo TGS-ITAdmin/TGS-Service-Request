@@ -89,6 +89,6 @@ r.post('/change-password', requireAuth, async (req, res) => {
 })
 
 // GET /api/auth/me
-r.get('/me', requireAuth, (req, res) => res.json({ user: { ...req.user, account_state: accountState(req.user) } }))
+r.get('/me', requireAuth, (req, res) => res.json({ user: { ...req.user, account_state: accountState(req.user) }, view_as: req.viewAs || null, can_view_as: !!req.canViewAs }))
 
 export default r

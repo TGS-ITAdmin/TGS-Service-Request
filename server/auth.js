@@ -31,6 +31,16 @@ export async function requireAuth(req, res, next) {
       return res.status(401).json({ error: 'Session expired — please sign in again' })
     }
     req.user = user
+    // "View as": the Owner sees the app exactly as another person does, read-only. Anything but GET is refused.
+    const as = req.headers['x-view-as']
+    if (as && as !== user.id) {
+      if (user.role !== 'owner') return res.status(403).json({ error: 'Only the Owner can view as another user' })
+      if (!['GET', 'HEAD'].includes(req.method)) return res.status(403).json({ error: 'View-only mode: switch back to your own account to make changes' })
+      const { rows: [target] } = await pool.query('SELECT id,name,email,role,dept,color,verified,must_change_password,perms FROM users WHERE id = $1', [as])
+      if (!target) return res.status(400).json({ error: 'That user no longer exists' })
+      req.viewAs = { by: { id: user.id, name: user.name }, target: target.name }
+      req.user = { ...target, must_change_password: false }
+    } else if (user.role === 'owner') req.canViewAs = true
     next()
   } catch {
     return res.status(401).json({ error: 'Invalid or expired token' })
