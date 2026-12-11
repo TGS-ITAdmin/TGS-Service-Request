@@ -116,7 +116,8 @@ r.get('/:id', async (req, res) => {
         ${isStaff(req.user) ? '' : 'AND (message_id IS NULL OR message_id NOT IN (SELECT id FROM messages WHERE internal))'} ORDER BY created_at`, [t.id])
   // ratings are visible to the requestor who left it, and to Owner / IT / Admins granted "Customer ratings"
   const showRating = hasPerm(req.user, 'ratings') || (rating && rating.requestor_id === req.user.id)
-  res.json({ ticket: t, messages, audit, subtasks, attachments, rating: showRating ? (rating || null) : (rating ? { exists: true } : null) })
+  const collaborators = isStaff(req.user) ? (await pool.query('SELECT id,name,role FROM users WHERE id = ANY($1::text[]) ORDER BY name', [t.collaborators || []])).rows : []
+  res.json({ ticket: { ...t, collaborators: isStaff(req.user) ? t.collaborators : [] }, collaborators, messages, audit, subtasks, attachments, rating: showRating ? (rating || null) : (rating ? { exists: true } : null) })
 })
 
 // DELETE /api/tickets/:id — moves the ticket to the Archive (nothing is lost; it can be restored)
@@ -244,16 +245,20 @@ r.patch('/:id', async (req, res) => {
   res.json(updated)
 })
 
-// Staff who can see this ticket (the people who may be @mentioned or emailed about it)
-async function staffOnTicket(t) {
-  const { rows } = await pool.query("SELECT id,name,email,role,dept,perms FROM users WHERE role IN ('owner','admin','manager')")
-  return rows.filter(u => inTicketScope(u, t))
-}
+const allStaff = async () => (await pool.query("SELECT id,name,email,role,dept,perms FROM users WHERE role IN ('owner','admin','manager')")).rows
 
-// GET /api/tickets/:id/mentionable — staff the caller can @mention on this ticket
+// GET /api/tickets/:id/mentionable — every other Admin/Manager/Owner. Mentioning someone who cannot see the ticket makes them a collaborator.
 r.get('/:id/mentionable', requireStaff, async (req, res) => {
   const t = await loadStaffTicket(req, res); if (!t) return
-  res.json((await staffOnTicket(t)).filter(u => u.id !== req.user.id).map(u => ({ id: u.id, name: u.name, role: u.role, dept: u.dept })))
+  res.json((await allStaff()).filter(u => u.id !== req.user.id).map(u => ({ id: u.id, name: u.name, role: u.role, dept: u.dept })))
+})
+
+// DELETE /api/tickets/:id/collaborators/:uid — the Owner or an Admin who owns the ticket's scope removes a collaborator; people can remove themselves
+r.delete('/:id/collaborators/:uid', requireStaff, async (req, res) => {
+  const t = await loadStaffTicket(req, res); if (!t) return
+  if (req.params.uid !== req.user.id && !canDeleteTicket(req.user, t)) return res.status(403).json({ error: 'Only the Owner or an Admin of this ticket can remove collaborators' })
+  await pool.query('UPDATE tickets SET collaborators = array_remove(collaborators, $1) WHERE id = $2', [req.params.uid, t.id])
+  res.json({ ok: true })
 })
 
 // POST /api/tickets/:id/messages
@@ -264,10 +269,17 @@ r.post('/:id/messages', async (req, res) => {
   const { body, internal, hasFiles } = req.body || {}
   if (!body?.trim() && !hasFiles) return res.status(400).json({ error: 'Write a comment or attach a file' })   // files are uploaded right after, against this message
   const staff = isStaff(req.user)
-  const people = await staffOnTicket(t)
-  // @mentions: staff only, and only people who can see this ticket
-  const mentions = !staff ? [] : [...new Set(Array.isArray(req.body.mentions) ? req.body.mentions : [])]
-    .map(id => people.find(u => u.id === id && u.id !== req.user.id)).filter(Boolean).map(u => ({ id: u.id, name: u.name }))
+  const everyone = await allStaff()
+  // @mentions: staff only, and any other Admin/Manager/Owner. Someone who cannot see the ticket becomes a collaborator on it.
+  const mentioned = !staff ? [] : [...new Set(Array.isArray(req.body.mentions) ? req.body.mentions : [])]
+    .map(id => everyone.find(u => u.id === id && u.id !== req.user.id)).filter(Boolean)
+  const mentions = mentioned.map(u => ({ id: u.id, name: u.name }))
+  const newCollab = mentioned.filter(u => !inTicketScope(u, t)).map(u => u.id)
+  if (newCollab.length) {
+    await pool.query('UPDATE tickets SET collaborators = (SELECT ARRAY(SELECT DISTINCT unnest(collaborators || $1::text[]))) WHERE id = $2', [newCollab, t.id])
+    t.collaborators = [...(t.collaborators || []), ...newCollab]
+  }
+  const people = everyone.filter(u => inTicketScope(u, t))
   const msg = {
     id: randomUUID(), ticket_id: t.id, sender_id: req.user.id, sender_name: req.user.name,
     sender_type: staff ? 'staff' : 'requestor', body: (body || '').trim(),

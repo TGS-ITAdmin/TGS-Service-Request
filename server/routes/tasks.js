@@ -27,7 +27,8 @@ const touch = (taskId, db = pool) => db.query('UPDATE tasks SET updated_at=$1 WH
 async function loadTask(req, res, id = req.params.id) {
   const { rows: [task] } = await pool.query('SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL', [id])
   const projectIds = task ? await accessibleProjectIdsForTask(req.user, id) : []
-  if (!task || !projectIds.length) { res.status(404).json({ error: 'Task not found' }); return null }   // hidden == missing
+  // A collaborator (pulled in by an @mention) may open this one task even without access to its project.
+  if (!task || !(projectIds.length || task.collaborators?.includes(req.user.id))) { res.status(404).json({ error: 'Task not found' }); return null }   // hidden == missing
   return { task, projectIds }
 }
 
@@ -54,16 +55,17 @@ r.get('/mine', async (req, res) => {
         (SELECT COUNT(*)::int FROM task_subtasks s WHERE s.task_id = t.id) AS subtask_total,
         (SELECT COUNT(*)::int FROM task_subtasks s WHERE s.task_id = t.id AND s.done) AS subtask_done,
         (SELECT COUNT(*)::int FROM task_deps d JOIN tasks b ON b.id = d.blocked_by WHERE d.task_id = t.id AND NOT b.completed AND b.deleted_at IS NULL) AS blocked_by_open,
-        ${projectsOf('task_id').replace('%ID%', 't.id')} AS projects
+        ${projectsOf('task_id').replace('%ID%', 't.id')} AS projects,
+        ($1 = ANY(t.collaborators)) AS collaborating
        FROM tasks t
-      WHERE t.deleted_at IS NULL AND t.assignee = $1 AND (NOT t.completed OR t.completed_at > now() - interval '60 days')`, [req.user.id, admin])
+      WHERE t.deleted_at IS NULL AND (t.assignee = $1 OR $1 = ANY(t.collaborators)) AND (NOT t.completed OR t.completed_at > now() - interval '60 days')`, [req.user.id, admin])
   const tickets = await pool.query(
     `SELECT k.id, k.num, k.title, k.due_date, k.priority, k.status,
         ${projectsOf('ticket_id').replace('%ID%', 'k.id')} AS projects
        FROM tickets k
       WHERE k.deleted_at IS NULL AND k.assignee = $1 AND (k.status IN ('open','in_progress') OR k.resolved_at > now() - interval '60 days')`, [req.user.id, admin])
   const items = [
-    ...tasks.rows.filter(t => t.projects.length).map(t => ({ kind: 'task', ...t, done: t.completed, blocked: t.blocked_by_open > 0 })),
+    ...tasks.rows.filter(t => t.projects.length || t.collaborating).map(t => ({ kind: 'task', ...t, done: t.completed, blocked: t.blocked_by_open > 0 })),
     ...tickets.rows.map(k => ({ kind: 'ticket', ...k, done: isDone(k.status) })),
   ]
   res.json(items)
@@ -85,7 +87,7 @@ r.get('/:id', async (req, res) => {
     pool.query('SELECT t.id,t.title,t.completed FROM task_deps d JOIN tasks t ON t.id=d.task_id WHERE d.blocked_by=$1 AND t.deleted_at IS NULL ORDER BY t.title', [id]),
   ])
   res.json({
-    task: ctx.task, projects: projects.rows, subtasks: subtasks.rows, messages: messages.rows, audit: audit.rows,
+    task: ctx.task, collaborators: (await pool.query('SELECT id,name,role FROM users WHERE id = ANY($1::text[]) ORDER BY name', [ctx.task.collaborators || []])).rows, projects: projects.rows, subtasks: subtasks.rows, messages: messages.rows, audit: audit.rows,
     attachments: attachments.rows, blocked_by: blockedBy.rows, blocking: blocking.rows,
   })
 })
@@ -193,6 +195,7 @@ r.patch('/:id', async (req, res) => {
 // DELETE /api/tasks/:id — moves the task to the Archive, out of every project (it can be restored)
 r.delete('/:id', async (req, res) => {
   const ctx = await loadTask(req, res); if (!ctx) return
+  if (!ctx.projectIds.length) return res.status(403).json({ error: 'Collaborators cannot delete a task' })
   await pool.query('UPDATE tasks SET deleted_at=$1, deleted_by=$2 WHERE id=$3', [now(), req.user.id, ctx.task.id])
   await log(ctx.task.id, req.user.name, { action: 'deleted' })
   res.json({ ok: true })
@@ -304,14 +307,49 @@ r.delete('/:id/subtasks/:sid', async (req, res) => {
 
 // ---------- Comments ----------
 
+const allStaff = async () => (await pool.query("SELECT id,name,email,role,dept FROM users WHERE role IN ('owner','admin','manager')")).rows
+
+// GET /api/tasks/:id/mentionable — every other Admin/Manager/Owner. Mentioning someone without access makes them a collaborator on the task.
+r.get('/:id/mentionable', async (req, res) => {
+  const ctx = await loadTask(req, res); if (!ctx) return
+  res.json((await allStaff()).filter(u => u.id !== req.user.id).map(u => ({ id: u.id, name: u.name, role: u.role })))
+})
+
+// DELETE /api/tasks/:id/collaborators/:uid — project managers remove collaborators; people can remove themselves
+r.delete('/:id/collaborators/:uid', async (req, res) => {
+  const ctx = await loadTask(req, res); if (!ctx) return
+  if (req.params.uid !== req.user.id && !ctx.projectIds.length) return res.status(403).json({ error: 'Forbidden' })
+  await pool.query('UPDATE tasks SET collaborators = array_remove(collaborators, $1) WHERE id = $2', [req.params.uid, ctx.task.id])
+  res.json({ ok: true })
+})
+
 r.post('/:id/messages', async (req, res) => {
   const ctx = await loadTask(req, res); if (!ctx) return
   const body = String(req.body?.body || '').trim().slice(0, 10000)
   if (!body) return bad(res, 'Comment cannot be empty')
+  const everyone = await allStaff()
+  const mentioned = [...new Set(Array.isArray(req.body?.mentions) ? req.body.mentions : [])]
+    .map(id => everyone.find(u => u.id === id && u.id !== req.user.id)).filter(Boolean)
+  const mentions = mentioned.map(u => ({ id: u.id, name: u.name }))
+  // anyone mentioned who cannot open the task yet becomes a collaborator on it
+  const newCollab = []
+  for (const u of mentioned) if (!(await accessibleProjectIdsForTask(u, ctx.task.id)).length && !ctx.task.collaborators?.includes(u.id)) newCollab.push(u.id)
+  if (newCollab.length) await pool.query('UPDATE tasks SET collaborators = (SELECT ARRAY(SELECT DISTINCT unnest(collaborators || $1::text[]))) WHERE id = $2', [newCollab, ctx.task.id])
+  const people = everyone
   const m = { id: randomUUID(), task_id: ctx.task.id, sender_id: req.user.id, sender_name: req.user.name, body, created_at: now() }
-  await pool.query('INSERT INTO task_messages (id,task_id,sender_id,sender_name,body,created_at) VALUES ($1,$2,$3,$4,$5,$6)', Object.values(m))
+  await pool.query('INSERT INTO task_messages (id,task_id,sender_id,sender_name,body,created_at,mentions) VALUES ($1,$2,$3,$4,$5,$6,$7)', [...Object.values(m), JSON.stringify(mentions)])
   await touch(m.task_id)
-  res.status(201).json(m)
+  // Emailed: everyone mentioned, the assignee, and people who commented earlier (never the author)
+  const { rows: prior } = await pool.query('SELECT DISTINCT sender_id FROM task_messages WHERE task_id = $1 AND id <> $2', [m.task_id, m.id])
+  const ids = new Set([...mentions.map(x => x.id), ctx.task.assignee, ...prior.map(p => p.sender_id)]); ids.delete(req.user.id)
+  const { rows: [proj] } = await pool.query('SELECT p.name FROM project_items i JOIN projects p ON p.id = i.project_id WHERE i.task_id = $1 ORDER BY p.name LIMIT 1', [m.task_id])
+  for (const u of people.filter(u => ids.has(u.id) && u.email)) {
+    const mentioned = mentions.some(x => x.id === u.id)
+    sendMail({ to: u.email,
+      subject: mentioned ? `${req.user.name} mentioned you on task: ${ctx.task.title}` : `New comment from ${req.user.name} on task: ${ctx.task.title}`,
+      html: taskNotificationEmail(ctx.task.title, body, proj?.name, mentioned ? `${req.user.name} mentioned you in a comment` : undefined) }).catch(() => {})
+  }
+  res.status(201).json({ ...m, mentions })
 })
 
 // ---------- Attachments (Postgres, 10 MB each) ----------

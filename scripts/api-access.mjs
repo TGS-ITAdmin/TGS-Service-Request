@@ -154,10 +154,23 @@ async function main() {
   const mailTo = async (to, re) => { for (let i = 0; i < 40; i++) { const log = (await call(owner.token, 'GET', '/emails')).body; const hit = log.filter(e => e.to === to && re.test(e.subject)); if (hit.length) return hit; await new Promise(r => setTimeout(r, 250)) } return [] }
   const sleep2 = (ms) => new Promise(r => setTimeout(r, ms))
   const names = (await call(owner.token, 'GET', `/tickets/${tNew.id}/mentionable`)).body.map(p => p.name)
-  assert.ok(names.includes(hal.user.name) && names.includes(ivy.user.name) && !names.includes(owner.user.name)); ok('mentionable lists staff who can see the ticket, not yourself')
+  assert.ok(names.includes(hal.user.name) && names.includes(ivy.user.name) && !names.includes(owner.user.name)); ok('mentionable lists every other Admin/Manager, not yourself')
   S(await call(hal.token, 'GET', `/tickets/${tFin.id}/mentionable`), 403, 'cannot list mentionable staff on a ticket outside your scope')
-  const noScope = (await call(owner.token, 'POST', `/tickets/${tFin.id}/messages`, { body: '@hal', mentions: [hal.user.id] })).body
-  assert.deepEqual(noScope.mentions, []); ok('an Admin without access to the ticket cannot be mentioned')
+  // mention -> collaborator: hal (HR) is out of scope on the Finance ticket until mentioned, and then sees only that ticket
+  S(await call(hal.token, 'GET', `/tickets/${tFin.id}`), 403, 'hal cannot open the Finance ticket yet')
+  const cm1 = (await call(owner.token, 'POST', `/tickets/${tFin.id}/messages`, { body: '@hal', mentions: [hal.user.id] })).body
+  assert.deepEqual(cm1.mentions, [{ id: hal.user.id, name: hal.user.name }])
+  const fin = await call(hal.token, 'GET', `/tickets/${tFin.id}`)
+  S(fin, 200, 'mentioned Admin can open the ticket')
+  assert.deepEqual(fin.body.collaborators.map(c => c.id), [hal.user.id])
+  S(await call(hal.token, 'POST', `/tickets/${tFin.id}/messages`, { body: 'on it' }), 201, 'collaborator can comment')
+  assert.ok((await call(hal.token, 'GET', '/tickets')).body.some(x => x.id === tFin.id)); ok('collaborator sees the ticket in the list')
+  const otherFin = await mk('Payroll', 'Other finance')
+  S(await call(hal.token, 'GET', `/tickets/${otherFin.id}`), 404, 'collaborator still cannot open other tickets of that department')
+  S(await call(hal.token, 'DELETE', `/tickets/${tFin.id}`), 403, 'collaborator cannot delete the ticket')
+  S(await call(hal.token, 'DELETE', `/tickets/${tFin.id}/collaborators/${ivy.user.id}`), 403, 'collaborator cannot remove others')
+  S(await call(owner.token, 'DELETE', `/tickets/${tFin.id}/collaborators/${hal.user.id}`), 200, 'Owner removes the collaborator')
+  S(await call(hal.token, 'GET', `/tickets/${tFin.id}`), 403, 'access ends once removed'); ok('mention makes a collaborator with access to that one ticket only')
   const mnote = (await call(hal.token, 'POST', `/tickets/${tNew.id}/messages`, { body: `@${ivy.user.name} please look`, internal: true, mentions: [ivy.user.id, 'not-a-user'] })).body
   assert.deepEqual(mnote.mentions, [{ id: ivy.user.id, name: ivy.user.name }])
   assert.ok((await mailTo(ivy.user.email, new RegExp(`${hal.user.name} mentioned you on ticket #${tNew.num}`))).length); ok('mentioned Admin is emailed (internal note)')

@@ -104,6 +104,10 @@ test('service request form: every field required, choices must be listed, concer
 
 test('delete ticket: Owner anywhere, Admins only within their ticket scope, nobody else', () => {
   const T = (dept) => ({ dept, assignee: null })
+  const hrc = U('admin', { dept: 'dept-hr', id: 'hr1' })
+  assert.equal(inTicketScope(hrc, { ...T('dept-fin'), collaborators: ['hr1'] }), true)
+  assert.equal(inTicketScope(hrc, { ...T('dept-fin'), collaborators: ['x'] }), false)
+  assert.equal(canDeleteTicket(hrc, { ...T('dept-fin'), collaborators: ['hr1'] }), false)   // collaborators cannot delete
   assert.equal(canDeleteTicket(U('owner'), T('dept-fin')), true)
   assert.equal(canDeleteTicket(U('admin', { dept: IT_DEPT }), T('dept-fin')), true)
   const hr = U('admin', { id: 'h', dept: 'dept-hr' })

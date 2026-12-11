@@ -180,6 +180,25 @@ async function main() {
   await call(bob.token, 'PATCH', `/projects/${hidden.id}`, { archived: true })
   assert.equal((await call(bob.token, 'GET', '/tasks/mine')).body.some(i => i.id === ht.task_id), false); ok('tasks only in an archived project are hidden')
 
+  // @mentions on task comments: only staff who can open the task can be mentioned
+  const pm = (await call(alice.token, 'GET', `/tasks/${t1.task_id}/mentionable`)).body
+  assert.ok(pm.some(u => u.id === bob.user.id) && !pm.some(u => u.id === alice.user.id)); ok('task mentionable: every other staff member, not yourself')
+  const tm = (await call(alice.token, 'POST', `/tasks/${t1.task_id}/messages`, { body: `@${bob.user.name} can you check?`, mentions: [bob.user.id, 'nobody'] })).body
+  assert.deepEqual(tm.mentions, [{ id: bob.user.id, name: bob.user.name }])
+  assert.deepEqual((await call(bob.token, 'GET', `/tasks/${t1.task_id}`)).body.messages.find(m => m.id === tm.id).mentions, [{ id: bob.user.id, name: bob.user.name }]); ok('mention is stored and shown on the comment')
+  // the Bob-only project: a mention makes the person a collaborator on that task only
+  assert.equal((await call(alice.token, 'GET', `/tasks/${ht.task_id}`)).status, 404)
+  const hmsg = (await call(bob.token, 'POST', `/tasks/${ht.task_id}/messages`, { body: '@alice', mentions: [alice.user.id] })).body
+  assert.deepEqual(hmsg.mentions, [{ id: alice.user.id, name: alice.user.name }])
+  const ct = await call(alice.token, 'GET', `/tasks/${ht.task_id}`)
+  assert.equal(ct.status, 200); assert.deepEqual(ct.body.collaborators.map(c => c.id), [alice.user.id])
+  assert.ok((await call(alice.token, 'GET', '/tasks/mine')).body.some(i => i.id === ht.task_id)); ok('mentioned staff opens that task and finds it in My tasks')
+  assert.equal((await call(alice.token, 'GET', `/projects/${hidden.id}`)).status, 404); ok('but still not the private project')
+  assert.equal((await call(alice.token, 'DELETE', `/tasks/${ht.task_id}`)).status, 403); ok('collaborator cannot delete the task')
+  assert.equal((await call(alice.token, 'POST', `/tasks/${ht.task_id}/messages`, { body: 'seen' })).status, 201)
+  assert.equal((await call(alice.token, 'DELETE', `/tasks/${ht.task_id}/collaborators/${alice.user.id}`)).status, 200)
+  assert.equal((await call(alice.token, 'GET', `/tasks/${ht.task_id}/mentionable`)).status, 404)
+
   // files on comments: requestors attach to their own comments and never see an internal note's files
   const upMsg = (tok, tid, name, mid) => fetch(`${BASE}/tickets/${tid}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/octet-stream', 'X-Filename': name, ...(mid ? { 'X-Message-Id': mid } : {}) }, body: Buffer.from('hello') }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
   const rm = (await call(rita.token, 'POST', `/tickets/${tk.id}/messages`, { body: 'screenshot attached', hasFiles: true })).body

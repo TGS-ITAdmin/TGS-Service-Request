@@ -40,8 +40,10 @@ export const cleanPerms = (list) => PERMS.filter(p => Array.isArray(list) && lis
 // sees the tickets of their own department, plus any ticket assigned to them (so a hand-off from another department
 // always reaches them). Requestors are handled by their own-ticket rule, not here.
 export const ticketScoped = (user) => user?.role === 'admin' && !hasPerm(user, 'tickets')
+export const isCollaborator = (user, item) => Array.isArray(item?.collaborators) && item.collaborators.includes(user?.id)
 export const inTicketScope = (user, ticket) =>
-  !ticketScoped(user) || (!!user.dept && ticket?.dept === user.dept) || (!!ticket?.assignee && ticket.assignee === user.id)
+  !ticketScoped(user) || (!!user.dept && ticket?.dept === user.dept) || (!!ticket?.assignee && ticket.assignee === user.id) || isCollaborator(user, ticket)
 
 // Deleting a ticket moves it to the Archive (it can be restored). Only the Owner, or an Admin who can see the ticket, may delete or restore.
-export const canDeleteTicket = (user, ticket) => isOwnerRole(user?.role) || (user?.role === 'admin' && inTicketScope(user, ticket))
+// A collaborator (pulled in by an @mention) can work on the ticket but not delete it.
+export const canDeleteTicket = (user, ticket) => isOwnerRole(user?.role) || (user?.role === 'admin' && inTicketScope(user, { ...ticket, collaborators: [] }))

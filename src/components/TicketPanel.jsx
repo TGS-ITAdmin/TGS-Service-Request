@@ -8,6 +8,7 @@ import {
   PRIORITIES, PRIORITY_META, STATUSES, STATUS_META, isDone,
   fmtDateTime, fmtSize, previewInfo,
 } from '../lib/meta.js'
+import { withMentions } from './Mentions.jsx'
 import AttachmentPreview from './AttachmentPreview.jsx'
 import { Field, SectionHeader, FIELD_CTRL, AttachmentItem, CommentImage } from './PanelParts.jsx'
 import { CompleteCircle, CircleIcon, IconPlus, IconClose, IconDownload, IconFile, IconClip } from './Icons.jsx'
@@ -28,15 +29,6 @@ function eventText(a) {
     case 'project-removed': return `removed this ticket from the project “${a.from}”`
     default: return a.action
   }
-}
-
-// Shows "@Name" for each mentioned person highlighted inside a comment
-function withMentions(body, mentions = []) {
-  const names = mentions.map(m => m.name).filter(Boolean).sort((a, b) => b.length - a.length)
-  if (!names.length) return body
-  const esc = names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
-  return body.split(new RegExp(`(@(?:${esc}))`, 'g')).map((part, i) =>
-    names.some(n => part === `@${n}`) ? <span key={i} className="rounded bg-blue-100 text-blue-700 px-1 font-medium">{part}</span> : part)
 }
 
 export default function TicketPanel({ ticketId, version, users, departments, onClose, onChanged }) {
@@ -117,7 +109,7 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
     )
   }
 
-  const { ticket: t, subtasks = [], attachments = [], rating } = data
+  const { ticket: t, subtasks = [], attachments = [], rating, collaborators = [] } = data
   const done = isDone(t.status)
   const actor = ticketActor(user, t)          // staff, this ticket's own requestor, or nobody
   const openSubtasks = subtasks.filter(s => !s.done).length
@@ -337,6 +329,20 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
               <div className="min-w-0"><div className="truncate">{t.req_name}</div><div className="text-xs text-gray-400 truncate">{t.req_email}</div></div>
             </div>
           </Field>
+          {collaborators.length > 0 && (
+            <Field label="Collaborators">
+              <div className="px-2 flex flex-wrap gap-1.5">
+                {collaborators.map(c => (
+                  <span key={c.id} className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 rounded-full pl-2 pr-1 py-0.5">
+                    {c.name}
+                    {(c.id === user?.id || canDeleteTicket(user, t)) && (
+                      <button type="button" aria-label={`Remove ${c.name}`} title="Remove collaborator" className="w-4 h-4 rounded-full hover:bg-blue-100 leading-none" onClick={() => api.tickets.removeCollaborator(ticketId, c.id).then(load).catch(e => setError(e.message))}>×</button>
+                    )}
+                  </span>
+                ))}
+              </div>
+            </Field>
+          )}
           <Field label="Created"><span className="px-2 text-sm text-gray-600">{fmtDateTime(t.created_at)}</span></Field>
           {t.resolved_at && done && <Field label="Resolved"><span className="px-2 text-sm text-gray-600">{fmtDateTime(t.resolved_at)}</span></Field>}
         </div>

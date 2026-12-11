@@ -6,6 +6,7 @@ import { useAuth } from '../AuthContext.jsx'
 import { PRIORITIES, PRIORITY_META, fmtDateTime, formatDue, DUE_TONE } from '../lib/meta.js'
 import { describeRecurrence, RECUR_UNITS } from '../../shared/projects.js'
 import { taskStateOf } from '../../shared/taskState.js'
+import { withMentions, useMentionInput } from './Mentions.jsx'
 import AttachmentPreview from './AttachmentPreview.jsx'
 import { Field, SectionHeader, FIELD_CTRL, AttachmentItem } from './PanelParts.jsx'
 import { CircleIcon, CompleteCircle, IconPlus, IconClose, IconClip } from './Icons.jsx'
@@ -87,7 +88,8 @@ export default function TaskPanel({ taskId, version, users, projects, context, c
   const [descDraft, setDescDraft] = useState('')
   const [tab, setTab] = useState('all')
   const [newestFirst, setNewestFirst] = useState(false)
-  const [reply, setReply] = useState('')
+  const [people, setPeople] = useState([])   // staff who can be @mentioned on this task
+  const mention = useMentionInput(people)
   const [sending, setSending] = useState(false)
   const [addingSub, setAddingSub] = useState(false)
   const [subDraft, setSubDraft] = useState('')
@@ -106,7 +108,8 @@ export default function TaskPanel({ taskId, version, users, projects, context, c
     } catch (e) { if (currentId.current === taskId) setError(e.message) }
   }, [taskId])
 
-  useEffect(() => { setData(null); setError(''); setAddingSub(false); setAddingDep(false); setReply(''); setPreviewId(null) }, [taskId])
+  useEffect(() => { setData(null); setError(''); setAddingSub(false); setAddingDep(false); mention.reset(); setPreviewId(null) }, [taskId])
+  useEffect(() => { setPeople([]); api.tasks.mentionable(taskId).then(setPeople).catch(() => {}) }, [taskId])
   useEffect(() => { load() }, [load, version])
 
   const run = async (fn) => { try { await fn(); await load(); onChanged?.() } catch (e) { notifyError(e) } }
@@ -137,9 +140,9 @@ export default function TaskPanel({ taskId, version, users, projects, context, c
     patch({ completed: !done })
   }
   const sendReply = async () => {
-    if (!reply.trim() || sending) return
+    if (!mention.text.trim() || sending) return
     setSending(true)
-    try { await api.tasks.addMessage(taskId, { body: reply }); setReply(''); await load(); onChanged?.() } catch (e) { notifyError(e) } finally { setSending(false) }
+    try { await api.tasks.addMessage(taskId, { body: mention.text, mentions: mention.ids() }); mention.reset(); await load(); onChanged?.() } catch (e) { notifyError(e) } finally { setSending(false) }
   }
   const addSubtask = async () => {
     const title = subDraft.trim()
@@ -226,6 +229,18 @@ export default function TaskPanel({ taskId, version, users, projects, context, c
               onSave={(v) => run(() => api.projects.setFieldValue(context.project.id, context.item.item_id, f.id, v))} />
           </Field>
         ))}
+        {(data.collaborators || []).length > 0 && (
+          <Field label="Collaborators">
+            <div className="px-2 flex flex-wrap gap-1.5">
+              {data.collaborators.map(c => (
+                <span key={c.id} className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 rounded-full pl-2 pr-1 py-0.5">
+                  {c.name}
+                  <button type="button" aria-label={`Remove ${c.name}`} title="Remove collaborator" className="w-4 h-4 rounded-full hover:bg-blue-100 leading-none" onClick={() => run(() => api.tasks.removeCollaborator(taskId, c.id))}>×</button>
+                </span>
+              ))}
+            </div>
+          </Field>
+        )}
         <Field label="Projects">
           <div className="space-y-1">
             {homes.map(h => (
@@ -326,7 +341,7 @@ export default function TaskPanel({ taskId, version, users, projects, context, c
               <Avatar name={item.m.sender_name} color={userById[item.m.sender_id]?.color || '#2563eb'} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2"><span className="text-sm font-semibold text-gray-900">{item.m.sender_name}</span><span className="text-xs text-gray-400">{fmtDateTime(item.m.created_at)}</span></div>
-                <div className="mt-1 text-sm whitespace-pre-wrap rounded-lg px-3 py-2 bg-gray-50 text-gray-800">{item.m.body}</div>
+                <div className="mt-1 text-sm whitespace-pre-wrap rounded-lg px-3 py-2 bg-gray-50 text-gray-800">{withMentions(item.m.body, item.m.mentions)}</div>
               </div>
             </div>
           ))}
@@ -334,11 +349,12 @@ export default function TaskPanel({ taskId, version, users, projects, context, c
       </section>
     </div>
 
-    <div className="border-t border-gray-200 px-5 py-3 flex-shrink-0 bg-white">
-      <textarea aria-label="Add a comment" rows={2} placeholder="Add a comment…" value={reply} onChange={e => setReply(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendReply() }}
+    <div className="border-t border-gray-200 px-5 py-3 flex-shrink-0 bg-white relative">
+      {mention.list}
+      <textarea aria-label="Add a comment" rows={2} placeholder="Add a comment… type @ to mention someone" value={mention.text} ref={mention.ref} onChange={mention.onChange}
+        onKeyDown={mention.onKeyDown(sendReply)} onBlur={mention.onBlur}
         className="w-full resize-none rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500" />
-      <div className="flex justify-end mt-2"><button className="btn-primary py-1.5" disabled={sending || !reply.trim()} onClick={sendReply}>{sending ? 'Sending…' : 'Comment'}</button></div>
+      <div className="flex justify-end mt-2"><button className="btn-primary py-1.5" disabled={sending || !mention.text.trim()} onClick={sendReply}>{sending ? 'Sending…' : 'Comment'}</button></div>
     </div>
     {previewId && <AttachmentPreview scope="tasks" ticketId={taskId} items={attachments} startId={previewId} onClose={() => setPreviewId(null)} />}
   </>)

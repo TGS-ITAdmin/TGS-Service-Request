@@ -91,7 +91,7 @@ r.get('/:id', async (req, res) => {
         (SELECT COUNT(*)::int FROM task_attachments a WHERE a.task_id = t.id) AS attachment_count,
         (SELECT COUNT(*)::int FROM task_deps d JOIN tasks b ON b.id = d.blocked_by WHERE d.task_id = t.id AND NOT b.completed AND b.deleted_at IS NULL) AS blocked_by_open
       FROM project_items i JOIN tasks t ON t.id = i.task_id WHERE i.project_id = $1 AND t.deleted_at IS NULL`, [pid]),
-    pool.query(`SELECT i.id AS item_id, i.section_id, i.position, k.id, k.num, k.title, k.assignee, k.dept, k.due_date, k.priority, k.status
+    pool.query(`SELECT i.id AS item_id, i.section_id, i.position, k.id, k.num, k.title, k.assignee, k.collaborators, k.dept, k.due_date, k.priority, k.status
       FROM project_items i JOIN tickets k ON k.id = i.ticket_id WHERE i.project_id = $1 AND k.deleted_at IS NULL`, [pid]),
     pool.query('SELECT v.field_id, v.item_id, v.value FROM custom_values v JOIN project_items i ON i.id = v.item_id WHERE i.project_id = $1', [pid]),
   ])
@@ -276,7 +276,7 @@ r.post('/:id/tasks', async (req, res) => {
 // POST /api/projects/:id/tickets — { ticket_id, section_id? } adds an existing form ticket to the project
 r.post('/:id/tickets', async (req, res) => {
   const ctx = await loadProject(req, res); if (!ctx) return
-  const { rows: [k] } = await pool.query('SELECT id,num,dept,assignee FROM tickets WHERE id=$1 AND deleted_at IS NULL', [req.body?.ticket_id])
+  const { rows: [k] } = await pool.query('SELECT id,num,dept,assignee,collaborators FROM tickets WHERE id=$1 AND deleted_at IS NULL', [req.body?.ticket_id])
   if (!k || !inTicketScope(req.user, k)) return res.status(404).json({ error: 'Ticket not found' })
   const sec = await resolveSection(ctx.project.id, req.body?.section_id ?? (await pool.query('SELECT id FROM sections WHERE project_id=$1 ORDER BY position LIMIT 1', [ctx.project.id])).rows[0]?.id, res)
   if (!sec.ok) return

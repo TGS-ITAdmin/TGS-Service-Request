@@ -11,7 +11,7 @@ r.use(requireAuth, requireStaff)
 // Tickets: the Owner, and Admins who can see the ticket. Tasks: anyone who could work in one of the task's projects.
 r.get('/', async (req, res) => {
   const { rows: tk } = await pool.query(
-    `SELECT t.id, t.num, t.title, t.status, t.priority, t.dept, t.category, t.client, t.site, t.req_name, t.deleted_at, u.name AS deleted_by_name
+    `SELECT t.id, t.num, t.title, t.status, t.priority, t.dept, t.assignee, t.collaborators, t.category, t.client, t.site, t.req_name, t.deleted_at, u.name AS deleted_by_name
        FROM tickets t LEFT JOIN users u ON u.id = t.deleted_by
       WHERE t.deleted_at IS NOT NULL ORDER BY t.deleted_at DESC LIMIT 500`)
   const { rows: ts } = await pool.query(

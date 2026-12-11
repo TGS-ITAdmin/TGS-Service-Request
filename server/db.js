@@ -249,8 +249,12 @@ CREATE TABLE IF NOT EXISTS custom_values (
 async function ensureServiceRequestForm() {
   await pool.query('ALTER TABLE tickets ADD COLUMN IF NOT EXISTS client TEXT')
   await pool.query('ALTER TABLE tickets ADD COLUMN IF NOT EXISTS site TEXT')
+  // Collaborators: staff pulled in by an @mention. They can open that one ticket/task and nothing else of its department/project.
+  await pool.query("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS collaborators TEXT[] NOT NULL DEFAULT '{}'")
+  await pool.query("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS collaborators TEXT[] NOT NULL DEFAULT '{}'")
   // People @mentioned in a comment: [{id,name}]
   await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS mentions JSONB NOT NULL DEFAULT '[]'")
+  await pool.query("ALTER TABLE task_messages ADD COLUMN IF NOT EXISTS mentions JSONB NOT NULL DEFAULT '[]'")
   // A file can be attached to a comment (message_id); NULL = attached to the ticket itself.
   await pool.query('ALTER TABLE attachments ADD COLUMN IF NOT EXISTS message_id TEXT')
   // Delete = move to the Archive (soft delete); Restore brings it back.

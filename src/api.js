@@ -62,6 +62,7 @@ export const api = {
     restore: (id) => req('POST', `/tickets/${id}/restore`),
     addMessage: (id, data) => req('POST', `/tickets/${id}/messages`, data),
     mentionable: (id) => req('GET', `/tickets/${id}/mentionable`),
+    removeCollaborator: (id, uid) => req('DELETE', `/tickets/${id}/collaborators/${uid}`),
     rate: (id, data) => req('POST', `/tickets/${id}/rating`, data),
     addSubtask: (id, data) => req('POST', `/tickets/${id}/subtasks`, data),
     updateSubtask: (id, sid, data) => req('PATCH', `/tickets/${id}/subtasks/${sid}`, data),
@@ -113,6 +114,8 @@ export const api = {
     updateSubtask: (id, sid, data) => req('PATCH', `/tasks/${id}/subtasks/${sid}`, data),
     deleteSubtask: (id, sid) => req('DELETE', `/tasks/${id}/subtasks/${sid}`),
     addMessage: (id, data) => req('POST', `/tasks/${id}/messages`, data),
+    mentionable: (id) => req('GET', `/tasks/${id}/mentionable`),
+    removeCollaborator: (id, uid) => req('DELETE', `/tasks/${id}/collaborators/${uid}`),
     uploadAttachment: async (id, file) => {
       const res = await rawFetch('POST', `/tasks/${id}/attachments`, {
         body: file,
