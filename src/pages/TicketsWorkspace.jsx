@@ -1,8 +1,11 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { api } from '../api.js'
+import { ticketStatus, ticketActor, completeToggleTarget } from '../../shared/ticketStatus.js'
+import { notifyError } from '../lib/errors.js'
 import { Avatar } from '../components/Badge.jsx'
 import TicketPanel from '../components/TicketPanel.jsx'
 import { useAuth, isStaff, canEditTicket } from '../AuthContext.jsx'
+import { rangeFor, inRange, rangeLabel } from '../lib/week.js'
 import { PRIORITIES, PRIORITY_META, STATUSES, STATUS_META, isDone, formatDue, DUE_TONE } from '../lib/meta.js'
 import { CompleteCircle, IconClip, IconComment, IconSubtask, IconPlus, IconList, IconBoard, IconFilter } from '../components/Icons.jsx'
 
@@ -75,7 +78,8 @@ export default function TicketsWorkspace({ selectedId, onSelect, onNew, refreshK
   const [version, setVersion] = useState(0)       // bumps when the list edits a ticket so the open panel reloads
   const [view, setView] = useState('list')
   const [showFilters, setShowFilters] = useState(false)
-  const [filters, setFilters] = useState({ status: 'all', priority: '', dept: '', assignee: '' })
+  const [filters, setFilters] = useState({ status: 'all', priority: '', dept: '', assignee: '', week: '' })
+  const [pickedWeek, setPickedWeek] = useState('')      // a date inside the week to show (Owner filter)
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState('newest')
   const [groupBy, setGroupBy] = useState('none')
@@ -116,16 +120,18 @@ export default function TicketsWorkspace({ selectedId, onSelect, onNew, refreshK
       await api.tickets.update(t.id, fields)
       await loadTickets()
       setVersion(v => v + 1)
-    } catch (e) { alert(e.message); await loadTickets() }
+    } catch (e) { notifyError(e); await loadTickets() }
   }
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase()
+    const week = user?.role === 'owner' ? rangeFor(filters.week === 'pick' ? pickedWeek : filters.week) : null
     const list = tickets.filter(t => {
       const done = isDone(t.status)
       if (filters.status === 'incomplete' && done) return false
       if (filters.status === 'completed' && !done) return false
       if (STATUSES.includes(filters.status) && t.status !== filters.status) return false
+      if (week && !inRange(t.created_at, week)) return false
       if (filters.priority && t.priority !== filters.priority) return false
       if (filters.dept && t.dept !== filters.dept) return false
       if (filters.assignee === 'none' && t.assignee) return false
@@ -134,7 +140,7 @@ export default function TicketsWorkspace({ selectedId, onSelect, onNew, refreshK
       return true
     })
     return list.sort(SORTS[sortBy].fn)
-  }, [tickets, filters, search, sortBy])
+  }, [tickets, filters, pickedWeek, search, sortBy, user])
 
   const groups = useMemo(() => {
     if (groupBy === 'none') return [{ key: 'all', label: null, items: visible }]
@@ -149,7 +155,7 @@ export default function TicketsWorkspace({ selectedId, onSelect, onNew, refreshK
     return defs[groupBy]().filter(g => g.items.length > 0)
   }, [visible, groupBy, departments, users, deptById, userById])
 
-  const activeFilterCount = Object.entries(filters).filter(([k, v]) => v && v !== 'all').length
+  const activeFilterCount = Object.entries(filters).filter(([k, v]) => v && v !== 'all' && !(k === 'week' && v === 'pick' && !pickedWeek)).length
   const cols = staff
     ? 'minmax(320px,1fr) 190px 115px 160px 90px 170px 170px'
     : 'minmax(320px,1fr) 115px 160px 90px 170px 170px'
@@ -170,7 +176,7 @@ export default function TicketsWorkspace({ selectedId, onSelect, onNew, refreshK
         <div className="flex items-center gap-2 px-3 py-1.5 min-w-0">
           <span onClick={stop}>
             <CompleteCircle done={done} disabled={!canEdit} title={canEdit ? (done ? 'Mark incomplete' : 'Mark complete') : STATUS_META[t.status]?.label}
-              onClick={() => { if (!done && !confirmIncomplete(t)) return; update(t, { status: done ? 'open' : 'resolved' }) }} />
+              onClick={() => { if (!done && !confirmIncomplete(t)) return; update(t, { status: completeToggleTarget(t.status) }) }} />
           </span>
           <span className="truncate" title={t.title}>{t.title}</span>
           <span className="flex items-center gap-2 ml-1">{ticketCounts(t, staff)}</span>
@@ -269,6 +275,7 @@ export default function TicketsWorkspace({ selectedId, onSelect, onNew, refreshK
                 e.preventDefault(); setDragOver(null)
                 const t = tickets.find(x => x.id === e.dataTransfer.getData('text/plain'))
                 if (!t || t.status === s) return
+                if (!ticketStatus.transition(t.status, s, ticketActor(user, t)).ok) return      // the machine says no
                 if (isDone(s) && !isDone(t.status) && !confirmIncomplete(t)) return
                 update(t, { status: s })
               }) : undefined}
@@ -384,8 +391,22 @@ export default function TicketsWorkspace({ selectedId, onSelect, onNew, refreshK
                 {users.filter(u => u.role !== 'requestor').map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
               </select>
             )}
+            {user?.role === 'owner' && (
+              <>
+                <select aria-label="Filter created week" className="input w-44 py-1" value={filters.week} onChange={e => setFilter('week', e.target.value)}>
+                  <option value="">Created: any time</option>
+                  <option value="this">Created this week</option>
+                  <option value="last">Created last week</option>
+                  <option value="pick">Pick a week…</option>
+                </select>
+                {filters.week === 'pick' && <input aria-label="Pick a week" type="date" className="input w-40 py-1" value={pickedWeek} onChange={e => setPickedWeek(e.target.value)} />}
+                {rangeFor(filters.week === 'pick' ? pickedWeek : filters.week) && (
+                  <span className="text-xs text-gray-500">Mon–Sun · {rangeLabel(rangeFor(filters.week === 'pick' ? pickedWeek : filters.week))}</span>
+                )}
+              </>
+            )}
             {(activeFilterCount > 0 || search) && (
-              <button className="text-blue-600 hover:underline" onClick={() => { setFilters({ status: 'all', priority: '', dept: '', assignee: '' }); setSearch('') }}>Clear all</button>
+              <button className="text-blue-600 hover:underline" onClick={() => { setFilters({ status: 'all', priority: '', dept: '', assignee: '', week: '' }); setPickedWeek(''); setSearch('') }}>Clear all</button>
             )}
           </div>
         )}

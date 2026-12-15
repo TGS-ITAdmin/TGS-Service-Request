@@ -87,3 +87,6 @@ Staff can @mention other staff in ticket comments and internal notes (`mentions`
 
 ## View as (Owner)
 The Owner picks a person under "View as" (sidebar) and sees the app through their eyes, read-only. The client sends `X-View-As: <userId>`; `requireAuth` swaps `req.user` for that person for GET/HEAD requests only and answers 403 to anything else. Only the real Owner may use it (others get 403). `/auth/me` returns `view_as` (when active) and `can_view_as`. The choice lives in sessionStorage and starts/ends with a page reload; a yellow banner offers "Back to my account".
+
+## Owner filter: tickets created by week
+Owner-only "Created" filter in the Tickets filter bar: any time / this week / last week / pick a week (any date inside it). Weeks are Monday to Sunday in the viewer's own time zone (`src/lib/week.js`, tested in `tests/week.test.js`); filtering is on `created_at` in the browser.
