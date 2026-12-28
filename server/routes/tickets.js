@@ -5,6 +5,7 @@ import pool, { nextTicketNum } from '../db.js'
 import { requireAuth, requireStaff, STAFF_ROLES } from '../auth.js'
 import { hasPerm, inTicketScope, canDeleteTicket } from '../../shared/roles.js'
 import { validateServiceRequest, concernDept } from '../../shared/ticketForm.js'
+import { notifyTicket, changeSummary } from '../notify.js'
 import { sendMail, notificationEmail } from '../email.js'
 import { dueDateFor, PRIORITIES } from '../sla.js'
 import { ticketStatus, ticketActor, isDone, STATUS_IDS, INITIAL_STATUS } from '../../shared/ticketStatus.js'
@@ -173,6 +174,11 @@ r.post('/', async (req, res) => {
     await addAudit(t.id, { actor: 'System', action: 'auto-assigned', field: 'Assignee', from: 'Unassigned', to: `${a?.name || '?'} (auto-routed)` })
     if (a?.email) sendMail({ to: a.email, subject: `New ticket #${t.num} assigned to you: ${t.title}`, html: notificationEmail(t.title, t.description || '(no description)', t.num) })
   }
+  // The Requestor gets a confirmation, and learns who is handling it
+  if (t.req_email) {
+    const who = assignee ? (await pool.query('SELECT name FROM users WHERE id = $1', [assignee])).rows[0]?.name : null
+    sendMail({ to: t.req_email, subject: `We received your ticket #${t.num}: ${t.title}`, html: notificationEmail(t.title, t.description || '(no description)', t.num, who ? `Your request was received and assigned to ${who}.` : 'Your request was received. Someone will pick it up soon.') }).catch(() => {})
+  }
   res.status(201).json(t)
 })
 
@@ -195,8 +201,7 @@ r.patch('/:id', async (req, res) => {
       { actor: req.user.name, action: 'changed', field: 'Status', from: 'Resolved', to: 'Open (reopened by requestor)' },
     ])
     if (move.effects.includes('notify_assignee_reopened')) {
-      const a = t.assignee ? (await pool.query('SELECT name,email FROM users WHERE id = $1', [t.assignee])).rows[0] : null
-      if (a?.email) sendMail({ to: a.email, subject: `Ticket #${t.num} was reopened by ${req.user.name}`, html: notificationEmail(t.title, patch.reason || 'The requestor reopened this ticket.', t.num) })
+      await notifyTicket(t, { subject: `Ticket #${t.num} was reopened by ${req.user.name}`, body: patch.reason || 'The requestor reopened this ticket.', actorId: req.user.id, requestor: false })
     }
     const { rows: [updated] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [t.id])
     return res.json(updated)
@@ -237,8 +242,22 @@ r.patch('/:id', async (req, res) => {
   if (Object.keys(updates).length) {
     updates.updated_at = now()
     await applyTicketChange(t.id, updates, audits)
-    if (statusMove?.effects.includes('notify_requestor_resolved') && t.req_email) {
-      sendMail({ to: t.req_email, subject: `Your ticket #${t.num} has been resolved`, html: notificationEmail(t.title, 'Your ticket was marked resolved. Log in to review it, reopen it if the issue persists, or rate your experience.', t.num) })
+    // Everyone following the ticket hears about changes: the Requestor, the assignee and the collaborators.
+    const newAssignee = updates.assignee && updates.assignee !== t.assignee ? updates.assignee : null
+    const after = { ...t, ...updates }
+    const summary = changeSummary(audits)
+    const resolved = !!statusMove?.effects.includes('notify_requestor_resolved')
+    const sentTo = []
+    if (newAssignee && newAssignee !== req.user.id) {
+      const { rows: [a] } = await pool.query('SELECT email FROM users WHERE id = $1', [newAssignee])
+      if (a?.email) { sendMail({ to: a.email, subject: `${req.user.name} assigned ticket #${t.num} to you: ${t.title}`, html: notificationEmail(t.title, t.description || '(no description)', t.num, `${req.user.name} assigned this ticket to you`) }).catch(() => {}); sentTo.push(a.email) }
+    }
+    if (resolved && t.req_email && t.requestor_id !== req.user.id) {
+      sendMail({ to: t.req_email, subject: `Your ticket #${t.num} has been resolved`, html: notificationEmail(t.title, 'Your ticket was marked resolved. Log in to review it, reopen it if the issue persists, or rate the support.', t.num) }).catch(() => {})
+      sentTo.push(t.req_email)
+    }
+    if (audits.length) {
+      await notifyTicket(after, { subject: `Ticket #${t.num} updated by ${req.user.name}: ${t.title}`, body: summary, heading: `${req.user.name} made changes`, actorId: req.user.id, skip: sentTo })
     }
   }
   const { rows: [updated] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [t.id])
@@ -299,7 +318,7 @@ r.post('/:id/messages', async (req, res) => {
     sendMail({ to: t.req_email, subject: `New reply on ticket #${t.num}: ${t.title}`, html: notificationEmail(t.title, text, t.num) })
   }
   const { rows: prior } = await pool.query("SELECT DISTINCT sender_id FROM messages WHERE ticket_id = $1 AND sender_type = 'staff' AND id <> $2", [t.id, msg.id])
-  const ids = new Set([...mentions.map(m => m.id), t.assignee, ...prior.map(p => p.sender_id)])
+  const ids = new Set([...mentions.map(m => m.id), t.assignee, ...(t.collaborators || []), ...prior.map(p => p.sender_id)])
   if (!staff && !t.assignee) people.filter(u => u.role === 'admin' && u.dept && u.dept === t.dept).forEach(u => ids.add(u.id))
   ids.delete(req.user.id)
   for (const u of people.filter(u => ids.has(u.id) && u.email)) {
@@ -319,6 +338,7 @@ r.post('/:id/collaborators', requireStaff, async (req, res) => {
   if (!(t.collaborators || []).includes(u.id)) {
     await pool.query('UPDATE tickets SET collaborators = array_append(collaborators, $1) WHERE id = $2', [u.id, t.id])
     await addAudit(t.id, { actor: req.user.name, action: 'changed', field: 'Collaborators', from: null, to: `added ${u.name}` })
+    if (u.email && u.id !== req.user.id) sendMail({ to: u.email, subject: `${req.user.name} added you as a collaborator on ticket #${t.num}: ${t.title}`, html: notificationEmail(t.title, t.description || '(no description)', t.num, `${req.user.name} added you as a collaborator`) }).catch(() => {})
   }
   res.status(201).json({ ok: true })
 })
@@ -340,6 +360,8 @@ r.patch('/:id/messages/:mid', async (req, res) => {
   if (!body && !files.n) return res.status(400).json({ error: 'A comment cannot be empty' })
   const mentions = (c.m.mentions || []).filter(x => body.includes(x.name))
   const { rows: [m] } = await pool.query('UPDATE messages SET body = $1, mentions = $2, edited_at = $3 WHERE id = $4 RETURNING *', [body, JSON.stringify(mentions), now(), c.m.id])
+  // Followers are told about the correction (the Requestor only for public comments)
+  notifyTicket(c.t, { subject: `Comment updated on ticket #${c.t.num}: ${c.t.title}`, body: body || 'Updated an attachment-only comment.', heading: `${req.user.name} edited a comment`, actorId: req.user.id, requestor: !c.m.internal && isStaff(req.user), extraIds: (c.m.mentions || []).map(x => x.id) }).catch(() => {})
   res.json(m)
 })
 r.delete('/:id/messages/:mid', async (req, res) => {

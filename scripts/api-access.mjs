@@ -176,7 +176,7 @@ async function main() {
   assert.ok((await mailTo(ivy.user.email, new RegExp(`${hal.user.name} mentioned you on ticket #${tNew.num}`))).length); ok('mentioned Admin is emailed (internal note)')
   await sleep2(1500)
   const log1 = (await call(owner.token, 'GET', '/emails')).body
-  assert.ok(!log1.some(e => e.to === owner.user.email && e.subject.includes(`#${tNew.num}`))); ok('the requestor is not emailed about an internal note')
+  assert.ok(!log1.some(e => e.to === owner.user.email && e.subject.includes(`#${tNew.num}`) && !/^We received/.test(e.subject))); ok('the requestor is not emailed about an internal note')
   await call(hal.token, 'POST', `/tickets/${tNew.id}/messages`, { body: 'Working on it' })
   assert.ok((await mailTo(owner.user.email, new RegExp(`New reply on ticket #${tNew.num}`))).length); ok('requestor is emailed about a public staff comment')
   await call(ivy.token, 'POST', `/tickets/${tNew.id}/messages`, { body: 'Done on my side', internal: true })
@@ -195,6 +195,44 @@ async function main() {
   S(await asReq(owner.token, 'no-such-user', 'GET', '/tickets'), 400, 'unknown user')
   S(await asReq(hal.token, owner.user.id, 'GET', '/tickets'), 403, 'only the Owner can view as someone else')
   assert.equal((await call(owner.token, 'GET', '/auth/me')).body.can_view_as, true); ok('view-only, Owner only')
+
+  // ---- handing a ticket to someone emails them; assigning to yourself or leaving it unchanged does not
+  const asg = await mk('Payroll Dispute', 'Assign mail')
+  S(await call(owner.token, 'PATCH', `/tickets/${asg.id}`, { assignee: ivy.user.id }), 200, 'owner assigns to Ivy')
+  assert.equal((await mailTo(ivy.user.email, new RegExp(`assigned ticket #${asg.num} to you`))).length, 1)
+  await call(owner.token, 'PATCH', `/tickets/${asg.id}`, { assignee: ivy.user.id })
+  await call(owner.token, 'PATCH', `/tickets/${asg.id}`, { assignee: owner.user.id })
+  await new Promise(r => setTimeout(r, 600))
+  const sent = (await call(owner.token, 'GET', '/emails')).body.filter(e => new RegExp(`assigned ticket #${asg.num} to you`).test(e.subject))
+  assert.equal(sent.length, 1); ok('manual assignment emails the new assignee once, never yourself')
+
+  // ---- email notifications reach the Requestor, the assignee and the collaborators
+  {
+    const reqU = (await call(owner.token, 'GET', '/users')).body.find(u => u.role === 'requestor')
+    const tk = (await call(owner.token, 'POST', '/tickets', { title: 'Notify all', description: 'd', priority: 'medium', reqName: reqU.name, reqEmail: reqU.email, client: 'Internal', site: 'Cebu', category: 'Payroll Dispute' })).body
+    assert.ok((await mailTo(reqU.email, new RegExp(`We received your ticket #${tk.num}`))).length >= 1); ok('Requestor gets a confirmation on a new ticket')
+    await call(owner.token, 'POST', `/tickets/${tk.id}/collaborators`, { user_id: ivy.user.id })
+    assert.equal((await mailTo(ivy.user.email, new RegExp(`added you as a collaborator on ticket #${tk.num}`))).length, 1); ok('a collaborator added by hand is emailed')
+    await call(owner.token, 'PATCH', `/tickets/${tk.id}`, { assignee: hal.user.id })
+    assert.equal((await mailTo(hal.user.email, new RegExp(`assigned ticket #${tk.num} to you`))).length, 1)
+    assert.ok((await mailTo(reqU.email, new RegExp(`Ticket #${tk.num} updated by`))).length >= 1)
+    assert.ok((await mailTo(ivy.user.email, new RegExp(`Ticket #${tk.num} updated by`))).length >= 1); ok('new assignment: assignee, Requestor and collaborators are all told')
+    await call(owner.token, 'PATCH', `/tickets/${tk.id}`, { priority: 'high' })
+    await sleep2(800)
+    const upd = (await call(owner.token, 'GET', '/emails')).body.filter(e => new RegExp(`Ticket #${tk.num} updated by`).test(e.subject))
+    for (const who of [reqU.email, hal.user.email, ivy.user.email]) assert.ok(upd.filter(e => e.to === who).length >= (who === hal.user.email ? 1 : 2), `${who} told of the priority change`)
+    assert.ok(!upd.some(e => e.to === owner.user.email)); ok('any change (priority, due date…) goes to all three, never to the person who made it')
+    const cm = (await call(owner.token, 'POST', `/tickets/${tk.id}/messages`, { body: 'public note' })).body
+    assert.ok((await mailTo(ivy.user.email, new RegExp(`New reply on ticket #${tk.num}`))).length >= 1); ok('collaborators get comment emails')
+    await call(owner.token, 'PATCH', `/tickets/${tk.id}/messages/${cm.id}`, { body: 'public note, fixed' })
+    for (const who of [reqU.email, hal.user.email, ivy.user.email]) assert.ok((await mailTo(who, new RegExp(`Comment updated on ticket #${tk.num}`))).length >= 1, `${who} told of edited comment`)
+    ok('an edited comment is emailed to Requestor, assignee and collaborators')
+    const im = (await call(owner.token, 'POST', `/tickets/${tk.id}/messages`, { body: 'secret', internal: true })).body
+    await call(owner.token, 'PATCH', `/tickets/${tk.id}/messages/${im.id}`, { body: 'secret 2' })
+    await sleep2(800)
+    const toReq = (await call(owner.token, 'GET', '/emails')).body.filter(e => e.to === reqU.email && new RegExp(`Comment updated on ticket #${tk.num}`).test(e.subject))
+    assert.equal(toReq.length, 1); ok('internal notes never reach the Requestor')
+  }
 
   // ---- add a collaborator by hand; edit and delete own comments
   const hand = await mk('Payroll Dispute', 'Manual collab')

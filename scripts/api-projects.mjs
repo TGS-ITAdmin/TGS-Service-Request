@@ -200,6 +200,12 @@ async function main() {
   assert.equal((await call(alice.token, 'GET', `/tasks/${ht.task_id}`)).status, 404)
   assert.equal((await call(bob.token, 'POST', `/tasks/${ht.task_id}/collaborators`, { user_id: alice.user.id })).status, 201)
   assert.equal((await call(alice.token, 'GET', `/tasks/${ht.task_id}`)).status, 200); ok('add a task collaborator by hand')
+  {
+    const waitMail = async (to, re) => { for (let i = 0; i < 40; i++) { const l = (await call(owner.token, 'GET', '/emails')).body.filter(e => e.to === to && re.test(e.subject)); if (l.length) return l; await new Promise(r => setTimeout(r, 250)) } return [] }
+    assert.equal((await waitMail(alice.user.email, /added you as a collaborator on task/)).length, 1); ok('task collaborator added by hand is emailed')
+    await call(bob.token, 'PATCH', `/tasks/${ht.task_id}`, { title: 'Hidden task renamed' })
+    assert.ok((await waitMail(alice.user.email, /Task updated by/)).length >= 1); ok('task changes are emailed to the collaborator')
+  }
   const myMsg = (await call(alice.token, 'POST', `/tasks/${ht.task_id}/messages`, { body: 'oops' })).body
   assert.equal((await call(bob.token, 'PATCH', `/tasks/${ht.task_id}/messages/${myMsg.id}`, { body: 'x' })).status, 403)
   const ed = await call(alice.token, 'PATCH', `/tasks/${ht.task_id}/messages/${myMsg.id}`, { body: 'corrected' })

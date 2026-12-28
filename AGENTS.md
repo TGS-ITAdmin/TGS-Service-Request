@@ -90,3 +90,6 @@ The Owner picks a person under "View as" (sidebar) and sees the app through thei
 
 ## Owner filter: tickets created by week
 Owner-only "Created" filter in the Tickets filter bar: any time / this week / last week / pick a week (any date inside it). Weeks are Monday to Sunday in the viewer's own time zone (`src/lib/week.js`, tested in `tests/week.test.js`); filtering is on `created_at` in the browser.
+
+## Email notifications (who is told what)
+`server/notify.js` decides the audience: tickets → the Requestor, the assignee and every collaborator; tasks → the assignee and every collaborator. The person who made the change is never emailed. Emails: new ticket (Requestor confirmation, and the assignee when auto-routed); assigned by hand (new assignee, plus "updated" to the others); any field change on a ticket (status, priority, department, category, due date, subject, assignee) to all three; resolved (Requestor); reopened (assignee, collaborators); new comment (Requestor for public comments only, assignee, collaborators, earlier commenters, @mentioned); edited comment (same audience; Requestor only for public comments); collaborator added by hand (that person). Tasks: assigned, any change/completion, comments, edited comments, collaborator added. `GET /api/emails` (Owner/IT) shows the last 200.

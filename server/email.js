@@ -42,14 +42,14 @@ export async function sendMail({ to, subject, html }) {
     if (RESEND_API_KEY) {
       await sendViaResend({ to, subject, html })
       sentEmails.unshift({ to, subject, previewUrl: null, at: new Date().toISOString() })
-      if (sentEmails.length > 50) sentEmails.pop()
+      if (sentEmails.length > 200) sentEmails.pop()
       return { ok: true, previewUrl: null }
     }
     const t = await getTransporter()
     const info = await t.sendMail({ from: MAIL_FROM, to, subject, html })
     const previewUrl = nodemailer.getTestMessageUrl(info) || null
     sentEmails.unshift({ to, subject, previewUrl, at: new Date().toISOString() })
-    if (sentEmails.length > 50) sentEmails.pop()
+    if (sentEmails.length > 200) sentEmails.pop()
     if (previewUrl) console.log(`📧 ${subject} → ${to} · preview: ${previewUrl}`)
     return { ok: true, previewUrl }
   } catch (err) {

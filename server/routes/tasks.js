@@ -5,6 +5,7 @@ import pool from '../db.js'
 import { requireAuth, requireStaff } from '../auth.js'
 import { PRIORITIES, todayInTz } from '../sla.js'
 import { sendMail, taskNotificationEmail } from '../email.js'
+import { notifyTask, changeSummary } from '../notify.js'
 import { isStaffRole } from '../../shared/roles.js'
 import { isDone } from '../../shared/ticketStatus.js'
 import { taskState, taskStateOf } from '../../shared/taskState.js'
@@ -188,6 +189,13 @@ r.patch('/:id', async (req, res) => {
   if (assigneeName?.email && assigneeName.id !== req.user.id) {
     sendMail({ to: assigneeName.email, subject: `${req.user.name} assigned you a task: ${t.title}`, html: taskNotificationEmail(t.title, `${req.user.name} assigned you this task.`, 'Project task') }).catch(() => {})
   }
+  // Everyone on the task hears about changes: the assignee and the collaborators (the new assignee got the assignment email above)
+  const lines = changeSummary(audits)
+  const doneLine = move ? `Status: ${move.event === 'complete' ? 'Incomplete → Complete' : 'Complete → Incomplete'}` : ''
+  if (lines || doneLine) {
+    const { rows: [after0] } = await pool.query('SELECT * FROM tasks WHERE id=$1', [t.id])
+    notifyTask(after0, { subject: `Task updated by ${req.user.name}: ${t.title}`, body: [lines, doneLine].filter(Boolean).join('\n'), heading: `${req.user.name} made changes`, actorId: req.user.id, skipIds: assigneeName && assigneeName.id !== t.assignee ? [assigneeName.id] : [] }).catch(() => {})
+  }
   const { rows: [updated] } = await pool.query('SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL', [t.id])
   res.json({ ...updated, spawned })
 })
@@ -328,7 +336,9 @@ r.post('/:id/collaborators', async (req, res) => {
   const ctx = await loadTask(req, res); if (!ctx) return
   const u = (await allStaff()).find(x => x.id === req.body?.user_id)
   if (!u) return res.status(400).json({ error: 'Pick an Owner, Admin or Manager' })
+  const was = (ctx.task.collaborators || []).includes(u.id)
   await pool.query('UPDATE tasks SET collaborators = (SELECT ARRAY(SELECT DISTINCT unnest(collaborators || $1::text[]))) WHERE id = $2', [[u.id], ctx.task.id])
+  if (!was && u.email && u.id !== req.user.id) sendMail({ to: u.email, subject: `${req.user.name} added you as a collaborator on task: ${ctx.task.title}`, html: taskNotificationEmail(ctx.task.title, 'You can open this task and comment on it.', undefined, `${req.user.name} added you as a collaborator`) }).catch(() => {})
   res.status(201).json({ ok: true })
 })
 
@@ -346,6 +356,8 @@ r.patch('/:id/messages/:mid', async (req, res) => {
   if (!body) return res.status(400).json({ error: 'A comment cannot be empty' })
   const mentions = (m.mentions || []).filter(x => body.includes(x.name))
   const { rows: [u] } = await pool.query('UPDATE task_messages SET body = $1, mentions = $2, edited_at = $3 WHERE id = $4 RETURNING *', [body, JSON.stringify(mentions), now(), m.id])
+  const { rows: [tk] } = await pool.query('SELECT * FROM tasks WHERE id = $1', [m.task_id])
+  notifyTask(tk, { subject: `Comment updated on task: ${tk.title}`, body, heading: `${req.user.name} edited a comment`, actorId: req.user.id, extraIds: (m.mentions || []).map(x => x.id) }).catch(() => {})
   res.json(u)
 })
 r.delete('/:id/messages/:mid', async (req, res) => {
@@ -372,7 +384,7 @@ r.post('/:id/messages', async (req, res) => {
   await touch(m.task_id)
   // Emailed: everyone mentioned, the assignee, and people who commented earlier (never the author)
   const { rows: prior } = await pool.query('SELECT DISTINCT sender_id FROM task_messages WHERE task_id = $1 AND id <> $2', [m.task_id, m.id])
-  const ids = new Set([...mentions.map(x => x.id), ctx.task.assignee, ...prior.map(p => p.sender_id)]); ids.delete(req.user.id)
+  const ids = new Set([...mentions.map(x => x.id), ctx.task.assignee, ...(ctx.task.collaborators || []), ...newCollab, ...prior.map(p => p.sender_id)]); ids.delete(req.user.id)
   const { rows: [proj] } = await pool.query('SELECT p.name FROM project_items i JOIN projects p ON p.id = i.project_id WHERE i.task_id = $1 ORDER BY p.name LIMIT 1', [m.task_id])
   for (const u of people.filter(u => ids.has(u.id) && u.email)) {
     const mentioned = mentions.some(x => x.id === u.id)
