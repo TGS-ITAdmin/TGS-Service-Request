@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api.js'
 import { Modal } from '../components/Modal.jsx'
+import { Bi } from '../components/Icons.jsx'
 import { useAuth, isStaff } from '../AuthContext.jsx'
 import { PRIORITY_META } from '../lib/meta.js'
 import { CLIENTS, SITES, CONCERNS, URGENCY_NOTE, DETAILS_NOTE, validateServiceRequest } from '../../shared/ticketForm.js'
@@ -18,6 +19,17 @@ export default function NewTicket({ onClose, onCreated }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [files, setFiles] = useState([])
+  // Add to the list (never replace it): the same picker can be used again and again, and pasted screenshots join it
+  const addFiles = (list) => {
+    const picked = Array.from(list || [])
+    const big = picked.filter(f => f.size > 10 * 1024 * 1024)
+    if (big.length) alert(`${big.map(f => f.name).join(', ')} exceed${big.length === 1 ? 's' : ''} the 10 MB limit and will be skipped.`)
+    setFiles(cur => {
+      const next = [...cur]
+      for (const f of picked) if (f.size <= 10 * 1024 * 1024 && !next.some(g => g.name === f.name && g.size === f.size && g.lastModified === f.lastModified)) next.push(f)
+      return next
+    })
+  }
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
 
@@ -37,10 +49,12 @@ export default function NewTicket({ onClose, onCreated }) {
         ...rest,
         reqName: `${firstName.trim()} ${lastName.trim()}`,
       })
+      const failed = []
       for (const f of files) {
         try { await api.tickets.uploadAttachment(ticket.id, f) }
-        catch (e) { alert(`Ticket created, but "${f.name}" could not be attached: ${e.message}`) }
+        catch (e) { failed.push(`${f.name} (${e.message})`) }
       }
+      if (failed.length) alert(`Ticket created, but ${failed.length} of ${files.length} file${files.length > 1 ? 's' : ''} could not be attached:\n${failed.join('\n')}\nOpen the ticket and add them as a comment.`)
       onCreated(ticket)
     } catch (e) {
       setError(e.message)
@@ -51,7 +65,7 @@ export default function NewTicket({ onClose, onCreated }) {
 
   return (
     <Modal title="Service request" onClose={onClose} size="lg">
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} onPaste={e => { const fs = e.clipboardData?.files; if (fs?.length) { e.preventDefault(); addFiles(fs) } }} className="space-y-4">
         {error && <div className="bg-red-50 text-red-700 border border-red-200 rounded-lg px-4 py-2 text-sm">{error}</div>}
 
         <div>
@@ -120,13 +134,20 @@ export default function NewTicket({ onClose, onCreated }) {
           <label className="label">Screenshots or Files to support request</label>
           <input type="file" multiple data-testid="new-ticket-files"
             className="block w-full text-sm text-gray-600 file:mr-3 file:rounded-md file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium hover:file:bg-gray-200"
-            onChange={e => {
-              const picked = Array.from(e.target.files || [])
-              const tooBig = picked.filter(f => f.size > 10 * 1024 * 1024)
-              if (tooBig.length) alert(`${tooBig.map(f => f.name).join(', ')} exceed${tooBig.length === 1 ? 's' : ''} the 10 MB limit and will be skipped.`)
-              setFiles(picked.filter(f => f.size <= 10 * 1024 * 1024))
-            }} />
-          {files.length > 0 && <p className="text-xs text-gray-400 mt-1">{files.length} file{files.length > 1 ? 's' : ''} will be attached.</p>}
+            onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
+          <p className="text-xs text-gray-400 mt-1">You can pick files more than once, or paste screenshots (Ctrl+V). Up to 10 MB each.</p>
+          {files.length > 0 && (
+            <ul className="mt-2 space-y-1" data-testid="new-ticket-file-list">
+              {files.map((f, i) => (
+                <li key={`${f.name}-${f.size}-${f.lastModified}-${i}`} className="flex items-center gap-2 text-sm bg-gray-50 border border-gray-200 rounded-md px-2.5 py-1">
+                  <Bi name="paperclip" className="text-gray-400" />
+                  <span className="truncate flex-1">{f.name}</span>
+                  <span className="text-xs text-gray-400">{f.size < 1024 * 1024 ? `${Math.max(1, Math.round(f.size / 1024))} KB` : `${(f.size / 1048576).toFixed(1)} MB`}</span>
+                  <button type="button" aria-label={`Remove ${f.name}`} className="text-gray-400 hover:text-red-500" onClick={() => setFiles(cur => cur.filter((_, j) => j !== i))}><Bi name="x-lg" size={12} /></button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className="flex justify-end gap-3 pt-2">

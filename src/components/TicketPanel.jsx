@@ -142,8 +142,13 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
       const msg = await api.tickets.addMessage(ticketId, { body: reply, internal: staff && internal, hasFiles: replyFiles.length > 0, mentions: mentionIds })
       setReply(''); setMentions([]); setMentionQuery(null)
       const files = replyFiles; setReplyFiles([])
-      for (const f of files) await api.tickets.uploadAttachment(ticketId, f, msg.id)
+      // one bad file must not stop the rest
+      const failed = []
+      for (const f of files) {
+        try { await api.tickets.uploadAttachment(ticketId, f, msg.id) } catch (e) { failed.push(`${f.name} (${e.message})`) }
+      }
       await load(); onChanged?.()
+      if (failed.length) notifyError(new Error(`${failed.length} of ${files.length} file${files.length > 1 ? 's' : ''} could not be attached: ${failed.join(', ')}`))
     } catch (e) { notifyError(e); await load() } finally { setSending(false) }
   }
 

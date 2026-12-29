@@ -105,3 +105,5 @@ New tickets no longer get a default subtask; existing ones keep theirs (staff de
 
 ## Icons
 All icons are Bootstrap Icons (the `bootstrap-icons` npm package, font bundled via `src/main.jsx`). Use `<Bi name="trash" size={16} />` from `components/Icons.jsx`; the old `Icon*` exports are thin wrappers. Emails keep plain text/emoji because email apps cannot load icon fonts.
+
+New Ticket form: files accumulate across several picks (or pasted screenshots), shown as a removable list; comment uploads continue past a failing file and report which ones failed.

@@ -245,6 +245,19 @@ async function main() {
     ok('ticket emails carry an Open ticket link')
   }
 
+  // ---- several attachments at once: on a new ticket and on a comment, even with identical file names
+  {
+    const mt = await mk('Payroll Dispute', 'Many files')
+    const rs = await Promise.all(['image.png', 'image.png', 'image.png', 'a.txt', 'b.txt'].map(n => up(owner.token, mt.id, n)))
+    assert.ok(rs.every(r => r.status === 201)); assert.equal(new Set(rs.map(r => r.body.id)).size, 5)
+    const cmt = (await call(owner.token, 'POST', `/tickets/${mt.id}/messages`, { body: 'with files', hasFiles: true })).body
+    const rc = await Promise.all(['image.png', 'image.png', 'c.txt'].map(n => up(owner.token, mt.id, n, cmt.id)))
+    assert.ok(rc.every(r => r.status === 201))
+    const det = (await call(owner.token, 'GET', `/tickets/${mt.id}`)).body
+    assert.equal(det.attachments.length, 8); assert.equal(det.attachments.filter(a => a.message_id === cmt.id).length, 3)
+    ok('multiple attachments on a ticket and on a comment all arrive, even with the same file name')
+  }
+
   // ---- add a collaborator by hand; edit and delete own comments
   const hand = await mk('Payroll Dispute', 'Manual collab')
   S(await call(hal.token, 'POST', `/tickets/${hand.id}/collaborators`, { user_id: hal.user.id }), 403, 'out-of-scope Admin cannot add collaborators')
