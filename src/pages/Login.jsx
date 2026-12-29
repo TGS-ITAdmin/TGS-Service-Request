@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api.js'
 import { useAuth } from '../AuthContext.jsx'
+import { Bi } from '../components/Icons.jsx'
 
 export default function Login() {
   const { login, setSession } = useAuth()
@@ -57,7 +58,7 @@ export default function Login() {
     <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          <div className="text-3xl mb-1">🎫</div>
+          <div className="text-3xl mb-1 text-blue-600"><Bi name="ticket-perforated-fill" size={34} /></div>
           <div className="text-xl font-bold text-gray-900">HelpDesk</div>
           <div className="text-sm text-gray-500">Ticketing System</div>
         </div>
@@ -110,7 +111,7 @@ export default function Login() {
               <p className="text-sm text-gray-600">Enter the 6-digit code sent to <strong>{form.email}</strong>.</p>
               {previewUrl && (
                 <a href={previewUrl} target="_blank" rel="noreferrer" className="block text-xs text-blue-600 hover:underline">
-                  Dev mode: view test email →
+                  Dev mode: view test email <Bi name="arrow-right" />
                 </a>
               )}
               <div>

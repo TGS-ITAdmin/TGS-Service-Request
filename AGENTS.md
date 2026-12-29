@@ -100,3 +100,8 @@ Owner-only "Created" filter in the Tickets filter bar: any time / this week / la
 The ticket panel opens on **Comments** (not All activity). "Full view" shows it centered at 50% of the screen width over a dimmed page. "Get ticket link" copies `<site>/?ticket=<id>`; opening that link (signing in first if needed) selects the ticket on the Tickets page (`App.jsx`, `hd_open_ticket` in sessionStorage). People still need access to the ticket to see it.
 
 **Email links.** Ticket emails have an "Open ticket #N" button to `APP_URL/?ticket=N` (APP_URL env, default the Railway address; `GET /api/tickets/by-num/:num` resolves the number for people who may see the ticket). Task emails have no link yet.
+
+New tickets no longer get a default subtask; existing ones keep theirs (staff delete them with the subtask x). The panel header uses icon buttons (link, full view, delete) with tooltips.
+
+## Icons
+All icons are Bootstrap Icons (the `bootstrap-icons` npm package, font bundled via `src/main.jsx`). Use `<Bi name="trash" size={16} />` from `components/Icons.jsx`; the old `Icon*` exports are thin wrappers. Emails keep plain text/emoji because email apps cannot load icon fonts.

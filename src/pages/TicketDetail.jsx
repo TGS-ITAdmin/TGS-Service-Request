@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { api } from '../api.js'
 import { StatusBadge, PriorityBadge, Avatar } from '../components/Badge.jsx'
 import { useAuth, isStaff, canEditTicket } from '../AuthContext.jsx'
+import { Bi } from '../components/Icons.jsx'
 
 export default function TicketDetail({ ticketId, onBack, onUpdated }) {
   const { user } = useAuth()
@@ -107,7 +108,7 @@ export default function TicketDetail({ ticketId, onBack, onUpdated }) {
       {/* Header */}
       <div className="px-6 py-4 bg-white border-b border-gray-200">
         <div className="flex items-start gap-4">
-          <button onClick={onBack} className="text-gray-400 hover:text-gray-600 mt-1 text-lg">←</button>
+          <button onClick={onBack} className="text-gray-400 hover:text-gray-600 mt-1 text-lg"><Bi name="arrow-left" /></button>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-mono text-gray-400">#{ticket.num}</span>
@@ -120,7 +121,7 @@ export default function TicketDetail({ ticketId, onBack, onUpdated }) {
             </p>
           </div>
           {canReopen && (
-            <button className="btn-secondary text-xs h-fit" onClick={handleReopen}>↺ Reopen Ticket</button>
+            <button className="btn-secondary text-xs h-fit" onClick={handleReopen}><Bi name="arrow-counterclockwise" /> Reopen Ticket</button>
           )}
         </div>
       </div>
@@ -162,7 +163,7 @@ export default function TicketDetail({ ticketId, onBack, onUpdated }) {
                     <span className="font-semibold text-sm text-gray-900">{m.sender_name}</span>
                     <span className="text-xs text-gray-400">{fmt(m.created_at)}</span>
                     {m.sender_type === 'agent' && <span className="text-xs bg-blue-100 text-blue-600 px-1.5 py-0.5 rounded">Agent</span>}
-                    {m.internal ? <span className="text-xs bg-yellow-100 text-yellow-700 px-1.5 py-0.5 rounded">🔒 Internal</span> : null}
+                    {m.internal ? <span className="text-xs bg-yellow-100 text-yellow-700 px-1.5 py-0.5 rounded"><Bi name="lock-fill" size={10} /> Internal</span> : null}
                   </div>
                   <div className={`rounded-xl px-4 py-3 text-sm whitespace-pre-wrap max-w-prose ${
                     m.internal
@@ -198,9 +199,9 @@ export default function TicketDetail({ ticketId, onBack, onUpdated }) {
               onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleReply() }}
             />
             <div className="flex items-center justify-between mt-2">
-              <span className="text-xs text-gray-400">⌘↵ to send · {isInternal ? 'Not emailed' : 'Will notify the other party by email'}</span>
+              <span className="text-xs text-gray-400">Ctrl+Enter to send · {isInternal ? 'Not emailed' : 'Will notify the other party by email'}</span>
               <button className="btn-primary" onClick={handleReply} disabled={sending || !reply.trim()}>
-                {sending ? 'Sending…' : isInternal ? '🔒 Add Note' : '📨 Send Reply'}
+                {sending ? 'Sending…' : isInternal ? <><Bi name="lock-fill" /> Add Note</> : <><Bi name="send" /> Send Reply</>}
               </button>
             </div>
           </div>
@@ -318,7 +319,7 @@ export default function TicketDetail({ ticketId, onBack, onUpdated }) {
                 <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Rate Your Experience</h3>
                 <div className="flex gap-1 mb-2">
                   {[1,2,3,4,5].map(n => (
-                    <button key={n} onClick={() => setRatingDraft(n)} className="text-2xl leading-none" style={{ color: n <= ratingDraft ? '#f59e0b' : '#d1d5db' }}>★</button>
+                    <button key={n} onClick={() => setRatingDraft(n)} className="text-2xl leading-none" style={{ color: n <= ratingDraft ? '#f59e0b' : '#d1d5db' }}><Bi name="star-fill" size={24} /></button>
                   ))}
                 </div>
                 <textarea className="input resize-none h-16 text-sm mb-2" placeholder="Optional comment…" value={ratingComment} onChange={e => setRatingComment(e.target.value)} />
@@ -330,7 +331,7 @@ export default function TicketDetail({ ticketId, onBack, onUpdated }) {
             {rating?.stars && (
               <div>
                 <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Rating</h3>
-                <div className="text-amber-500 text-lg leading-none">{'★'.repeat(rating.stars)}{'☆'.repeat(5 - rating.stars)}</div>
+                <div className="text-amber-500 text-lg leading-none">{[1,2,3,4,5].map(n => <Bi key={n} name={n <= rating.stars ? 'star-fill' : 'star'} size={18} />)}</div>
                 {rating.comment && <p className="text-sm text-gray-600 mt-1">{rating.comment}</p>}
               </div>
             )}
@@ -359,17 +360,17 @@ export default function TicketDetail({ ticketId, onBack, onUpdated }) {
                 <div className="space-y-2">
                   {ticket.status !== 'in_progress' && (
                     <button className="w-full btn-secondary text-xs justify-start" onClick={async () => { await api.tickets.update(ticketId, { status: 'in_progress' }); load(); onUpdated?.() }}>
-                      ▶ Mark In Progress
+                      <Bi name="play-fill" /> Mark In Progress
                     </button>
                   )}
                   {ticket.status !== 'resolved' && (
                     <button className="w-full btn-secondary text-xs justify-start text-green-600" onClick={async () => { await api.tickets.update(ticketId, { status: 'resolved' }); load(); onUpdated?.() }}>
-                      ✓ Resolve Ticket
+                      <Bi name="check-lg" /> Resolve Ticket
                     </button>
                   )}
                   {ticket.status !== 'closed' && (
                     <button className="w-full btn-secondary text-xs justify-start text-gray-500" onClick={async () => { await api.tickets.update(ticketId, { status: 'closed' }); load(); onUpdated?.() }}>
-                      ✕ Close Ticket
+                      <Bi name="x-lg" /> Close Ticket
                     </button>
                   )}
                 </div>

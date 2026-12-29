@@ -11,14 +11,15 @@ import { StarButton } from '../components/StarButton.jsx'
 import { PRIORITY_META, formatDue, DUE_TONE } from '../lib/meta.js'
 import { itemsIn, positionFor, applyMove, progress, fieldDisplay, filterItems } from '../lib/projects.js'
 import { PRIVACY_LABEL, canManageProject } from '../../shared/projects.js'
+import { Bi } from '../components/Icons.jsx'
 
 const stop = (e) => e.stopPropagation()
 
 function Chips({ it }) {
   return (
     <>
-      {it.kind === 'ticket' && <span className="text-[11px] font-mono text-blue-700 bg-blue-50 rounded px-1.5 flex-shrink-0" title="Service request">🎫 #{it.num}</span>}
-      {it.recurrence && <span title="Repeats" className="text-xs text-gray-400">↻</span>}
+      {it.kind === 'ticket' && <span className="text-[11px] font-mono text-blue-700 bg-blue-50 rounded px-1.5 flex-shrink-0" title="Service request"><Bi name="ticket-perforated" size={11} /> #{it.num}</span>}
+      {it.recurrence && <span title="Repeats" className="text-xs text-gray-400"><Bi name="arrow-repeat" size={12} /></span>}
       {it.blocked && !it.done && <span title="Waiting on another task" className="text-[11px] text-amber-700 bg-amber-50 rounded px-1.5 flex-shrink-0">Blocked</span>}
       {it.subtask_total > 0 && <span title="Subtasks" className="inline-flex items-center gap-0.5 text-xs text-gray-400 flex-shrink-0"><IconSubtask width={13} height={13} />{it.subtask_done}/{it.subtask_total}</span>}
       {it.comment_count > 0 && <span title="Comments" className="inline-flex items-center gap-0.5 text-xs text-gray-400 flex-shrink-0"><IconComment width={13} height={13} />{it.comment_count}</span>}
@@ -59,7 +60,7 @@ function ListView({ data, items, userById, selectedId, onSelect, onToggle, onAdd
         return (
           <section key={g.id ?? 'none'} aria-label={g.name} onDragOver={e => dragId && e.preventDefault()} onDrop={() => drop(g.id, null)}>
             <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-100 bg-white">
-              <button aria-label={isCollapsed ? `Expand ${g.name}` : `Collapse ${g.name}`} className="text-gray-400 w-5" onClick={() => setCollapsed(c => ({ ...c, [g.id ?? 'none']: !isCollapsed }))}>{isCollapsed ? '▸' : '▾'}</button>
+              <button aria-label={isCollapsed ? `Expand ${g.name}` : `Collapse ${g.name}`} className="text-gray-400 w-5" onClick={() => setCollapsed(c => ({ ...c, [g.id ?? 'none']: !isCollapsed }))}><Bi name={isCollapsed ? 'chevron-right' : 'chevron-down'} size={12} /></button>
               {canManage && g.id ? (
                 <input aria-label={`Section name ${g.name}`} defaultValue={g.name} className="font-semibold text-sm bg-transparent rounded px-1 border border-transparent hover:border-gray-200 focus:border-blue-400 focus:outline-none"
                   onBlur={e => { const v = e.target.value.trim(); if (v && v !== g.name) onRenameSection(g.id, v); else e.target.value = g.name }} onKeyDown={e => e.key === 'Enter' && e.target.blur()} />
@@ -154,7 +155,7 @@ function BoardView({ data, items, userById, selectedId, onSelect, onToggle, onAd
           </section>
         )
       })}
-      {canManage && <button onClick={onAddSection} className="w-56 flex-shrink-0 rounded-xl border-2 border-dashed border-gray-300 text-sm text-gray-500 hover:text-gray-800 hover:border-gray-400 py-3">+ Add section</button>}
+      {canManage && <button onClick={onAddSection} className="w-56 flex-shrink-0 rounded-xl border-2 border-dashed border-gray-300 text-sm text-gray-500 hover:text-gray-800 hover:border-gray-400 py-3"><Bi name="plus-lg" /> Add section</button>}
     </div>
   )
 }
@@ -187,7 +188,7 @@ export default function ProjectView({ projectId, onBack, onDeleted, onProjectsCh
   const userById = useMemo(() => Object.fromEntries(users.map(u => [u.id, u])), [users])
   const changed = useCallback(() => { setVersion(v => v + 1); load(); onProjectsChanged?.() }, [load, onProjectsChanged])
 
-  if (error) return <div className="p-8"><button className="text-sm text-blue-600 mb-3" onClick={onBack}>← Projects</button><div className="card p-6 text-sm text-red-600">{error}</div></div>
+  if (error) return <div className="p-8"><button className="text-sm text-blue-600 mb-3" onClick={onBack}><Bi name="arrow-left" /> Projects</button><div className="card p-6 text-sm text-red-600">{error}</div></div>
   if (!data) return <div className="p-8 text-gray-400">Loading…</div>
 
   const { project, items: allItems } = data
@@ -218,7 +219,7 @@ export default function ProjectView({ projectId, onBack, onDeleted, onProjectsCh
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="px-6 pt-4 pb-0 bg-white border-b border-gray-200 flex-shrink-0">
           <div className="flex items-center gap-3">
-            <button onClick={onBack} className="text-sm text-gray-500 hover:text-gray-900" aria-label="Back to projects">← Projects</button>
+            <button onClick={onBack} className="text-sm text-gray-500 hover:text-gray-900" aria-label="Back to projects"><Bi name="arrow-left" /> Projects</button>
             <span className="w-3 h-3 rounded-sm" style={{ background: project.color }} />
             <h1 className="text-xl font-semibold truncate">{project.name}</h1>
             <StarButton on={data.is_favorite} name={project.name} onToggle={async () => { try { await api.projects.setFavorite(project.id, !data.is_favorite); changed() } catch (e) { notifyError(e) } }} />

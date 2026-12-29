@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { api } from '../api.js'
 import { StatusBadge, PriorityBadge, Avatar } from '../components/Badge.jsx'
+import { Bi } from '../components/Icons.jsx'
 
 const PAGE_SIZE = 15
 
@@ -59,7 +60,7 @@ export default function TicketList({ onSelect, onNew, refreshKey }) {
           <p className="text-sm text-gray-500 mt-0.5">{filtered.length} total</p>
         </div>
         <button onClick={onNew} className="btn-primary">
-          <span>＋</span> New Ticket
+          <Bi name="plus-lg" /> New Ticket
         </button>
       </div>
 
@@ -108,7 +109,7 @@ export default function TicketList({ onSelect, onNew, refreshKey }) {
           <div className="flex items-center justify-center h-40 text-gray-400">Loading…</div>
         ) : pageItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-40 text-gray-400">
-            <div className="text-4xl mb-2">🎫</div>
+            <div className="text-4xl mb-2 text-gray-300"><Bi name="ticket-perforated" size={40} /></div>
             <div>No tickets found</div>
           </div>
         ) : (
@@ -171,8 +172,8 @@ export default function TicketList({ onSelect, onNew, refreshKey }) {
         <div className="px-6 py-3 border-t border-gray-200 bg-white flex items-center justify-between text-sm">
           <span className="text-gray-500">Page {page} of {totalPages}</span>
           <div className="flex gap-2">
-            <button className="btn-secondary py-1" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>← Prev</button>
-            <button className="btn-secondary py-1" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>Next →</button>
+            <button className="btn-secondary py-1" disabled={page <= 1} onClick={() => setPage(p => p - 1)}><Bi name="chevron-left" /> Prev</button>
+            <button className="btn-secondary py-1" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>Next <Bi name="chevron-right" /></button>
           </div>
         </div>
       )}

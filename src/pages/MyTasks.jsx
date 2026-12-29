@@ -6,6 +6,7 @@ import TicketPanel from '../components/TicketPanel.jsx'
 import { CompleteCircle, CircleIcon } from '../components/Icons.jsx'
 import { PRIORITY_META, formatDue, DUE_TONE, STATUS_META } from '../lib/meta.js'
 import { groupMyTasks, todayLocal, itemKey } from '../lib/myTasks.js'
+import { Bi } from '../components/Icons.jsx'
 
 export default function MyTasks({ onProjectsChanged }) {
   const [items, setItems] = useState(null)
@@ -57,7 +58,7 @@ export default function MyTasks({ onProjectsChanged }) {
         <div className="flex-1 overflow-auto bg-white">
           {items === null && <div className="p-8 text-gray-400">Loading…</div>}
           {items && groups.length === 0 && (
-            <div className="p-12 text-center text-gray-500"><div className="text-3xl mb-2">✅</div>
+            <div className="p-12 text-center text-gray-500"><div className="text-3xl mb-2 text-gray-300"><Bi name="check2-square" size={34} /></div>
               <div className="font-medium text-gray-800">{items.length ? 'Nothing matches' : 'Nothing is assigned to you'}</div>
               <p className="text-sm mt-1">{items.length ? 'Try a different search or filter.' : 'Tasks and tickets assigned to you will show up here.'}</p></div>
           )}
@@ -67,7 +68,7 @@ export default function MyTasks({ onProjectsChanged }) {
               <section key={g.id} aria-label={g.label}>
                 <button className="w-full flex items-center gap-2 px-6 py-2 border-b border-gray-100 bg-gray-50 text-left" aria-expanded={!closed}
                   onClick={() => setCollapsed(c => ({ ...c, [g.id]: !closed }))}>
-                  <span className="text-gray-400 w-4">{closed ? '▸' : '▾'}</span>
+                  <span className="text-gray-400 w-4"><Bi name={closed ? 'chevron-right' : 'chevron-down'} size={12} /></span>
                   <span className={`font-semibold text-sm ${g.id === 'overdue' ? 'text-red-600' : 'text-gray-800'}`}>{g.label}</span>
                   <span className="text-xs text-gray-400">{g.items.length}</span>
                 </button>
@@ -79,7 +80,7 @@ export default function MyTasks({ onProjectsChanged }) {
                       {it.kind === 'task'
                         ? <CompleteCircle done={it.done} onClick={(e) => { e.stopPropagation(); toggle(it) }} />
                         : <span title="Tickets are completed from their status in the ticket panel" className="flex-shrink-0"><CircleIcon done={it.done} /></span>}
-                      {it.kind === 'ticket' && <span className="text-[11px] font-mono text-blue-700 bg-blue-50 rounded px-1.5 flex-shrink-0">🎫 #{it.num}</span>}
+                      {it.kind === 'ticket' && <span className="text-[11px] font-mono text-blue-700 bg-blue-50 rounded px-1.5 flex-shrink-0"><Bi name="ticket-perforated" size={11} /> #{it.num}</span>}
                       <span className={`text-sm truncate ${it.done ? 'text-gray-400 line-through' : 'text-gray-900'}`}>{it.title}</span>
                       {it.blocked && !it.done && <span className="text-[11px] text-amber-700 bg-amber-50 rounded px-1.5 flex-shrink-0">Blocked</span>}
                       {it.subtask_total > 0 && <span className="text-xs text-gray-400 flex-shrink-0">{it.subtask_done}/{it.subtask_total}</span>}

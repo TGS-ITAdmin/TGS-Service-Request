@@ -11,7 +11,8 @@ import {
 import { withMentions, OwnComment, CollaboratorsField } from './Mentions.jsx'
 import AttachmentPreview from './AttachmentPreview.jsx'
 import { Field, SectionHeader, FIELD_CTRL, AttachmentItem, CommentImage } from './PanelParts.jsx'
-import { CompleteCircle, CircleIcon, IconPlus, IconClose, IconDownload, IconFile, IconClip } from './Icons.jsx'
+import { CompleteCircle, CircleIcon, IconPlus, IconClose, IconDownload, IconFile, IconClip, IconLink, IconExpand, IconCollapse, IconTrash, IconCheckSmall } from './Icons.jsx'
+import { Bi } from './Icons.jsx'
 
 function eventText(a) {
   switch (a.action) {
@@ -239,7 +240,7 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
           </button>
         ) : !staff && ticketStatus.can(t.status, 'reopen', actor) ? (
           <button onClick={() => patch({ status: ticketStatus.next(t.status, 'reopen', actor) })} className="inline-flex items-center gap-2 rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50">
-            ↺ Reopen ticket
+            <Bi name="arrow-counterclockwise" /> Reopen ticket
           </button>
         ) : (
           <span className="inline-flex items-center gap-2 text-sm text-gray-600">
@@ -247,15 +248,18 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
           </span>
         )}
         <span className="text-xs text-gray-400 font-mono">#{t.num}</span>
-        <span className="ml-auto flex items-center gap-3">
-          <button onClick={copyLink} className="text-xs text-gray-500 hover:text-blue-600" title="Copy a link to this ticket to share it" data-testid="ticket-link">{linkCopied ? '✓ Link copied' : '🔗 Get ticket link'}</button>
-          <button onClick={() => setFull(f => !f)} className="text-xs text-gray-500 hover:text-blue-600" title={full ? 'Back to the side panel' : 'Open in the middle of the screen'} data-testid="ticket-full">{full ? '⤡ Exit full view' : '⤢ Full view'}</button>
+        <span className="ml-auto flex items-center gap-1 flex-shrink-0">
+          <button onClick={copyLink} className={`p-1.5 rounded-md hover:bg-gray-100 ${linkCopied ? 'text-green-600' : 'text-gray-500 hover:text-blue-600'}`} title={linkCopied ? 'Link copied' : 'Get ticket link'} aria-label="Get ticket link" data-testid="ticket-link">
+            {linkCopied ? <IconCheckSmall width={17} height={17} /> : <IconLink width={17} height={17} />}
+          </button>
+          <button onClick={() => setFull(f => !f)} className="p-1.5 rounded-md text-gray-500 hover:text-blue-600 hover:bg-gray-100" title={full ? 'Exit full view' : 'Full view'} aria-label={full ? 'Exit full view' : 'Full view'} data-testid="ticket-full">
+            {full ? <IconCollapse width={17} height={17} /> : <IconExpand width={17} height={17} />}
+          </button>
+          {canDeleteTicket(user, t) && (
+            <button onClick={() => { if (confirm(`Delete ticket #${t.num}? It moves to the Archive, where you can restore it.`)) removeTicket() }}
+              className="p-1.5 rounded-md text-gray-400 hover:text-red-600 hover:bg-gray-100" title="Delete ticket" aria-label="Delete ticket" data-testid="delete-ticket"><IconTrash width={17} height={17} /></button>
+          )}
         </span>
-        {canDeleteTicket(user, t) && (
-          <button
-            onClick={() => { if (confirm(`Delete ticket #${t.num}? It moves to the Archive, where you can restore it.`)) removeTicket() }}
-            className="text-xs text-gray-400 hover:text-red-600" data-testid="delete-ticket">Delete ticket</button>
-        )}
         <button onClick={onClose} title="Close panel" className="text-gray-400 hover:text-gray-700 p-1"><IconClose width={18} height={18} /></button>
       </div>
 
@@ -441,7 +445,7 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
             <h3 className="text-sm font-semibold mb-2">How did we do?</h3>
             <div className="flex gap-1 mb-2">
               {[1, 2, 3, 4, 5].map(n => (
-                <button key={n} aria-label={`${n} stars`} onClick={() => setRatingDraft(n)} className="text-2xl leading-none" style={{ color: n <= ratingDraft ? '#f59e0b' : '#d1d5db' }}>★</button>
+                <button key={n} aria-label={`${n} stars`} onClick={() => setRatingDraft(n)} className="text-2xl leading-none" style={{ color: n <= ratingDraft ? '#f59e0b' : '#d1d5db' }}><Bi name="star-fill" size={24} /></button>
               ))}
             </div>
             <textarea className="input resize-none h-16 text-sm mb-2" placeholder="Optional comment…" value={ratingComment} onChange={e => setRatingComment(e.target.value)} />
@@ -451,7 +455,7 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
         {rating?.stars && (
           <section className="mt-7">
             <h3 className="text-sm font-semibold mb-1">Rating</h3>
-            <div className="text-amber-500 text-lg leading-none">{'★'.repeat(rating.stars)}{'☆'.repeat(5 - rating.stars)}</div>
+            <div className="text-amber-500 text-lg leading-none">{[1,2,3,4,5].map(n => <Bi key={n} name={n <= rating.stars ? 'star-fill' : 'star'} size={18} />)}</div>
             {rating.comment && <p className="text-sm text-gray-600 mt-1">{rating.comment}</p>}
           </section>
         )}
@@ -465,7 +469,7 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
                 {label}
               </button>
             ))}
-            <button onClick={() => setNewestFirst(n => !n)} className="ml-auto text-xs text-gray-500 hover:text-gray-800">⇅ {newestFirst ? 'Newest' : 'Oldest'}</button>
+            <button onClick={() => setNewestFirst(n => !n)} className="ml-auto text-xs text-gray-500 hover:text-gray-800"><Bi name="arrow-down-up" /> {newestFirst ? 'Newest' : 'Oldest'}</button>
           </div>
           <div className="space-y-3">
             {feed.length === 0 && <div className="text-sm text-gray-400">No {tab === 'comments' ? 'comments' : 'activity'} yet.</div>}
@@ -480,7 +484,7 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
                   <div className="flex items-baseline gap-2 flex-wrap">
                     <span className="text-sm font-semibold text-gray-900">{item.m.sender_name}</span>
                     <span className="text-xs text-gray-400">{fmtDateTime(item.m.created_at)}</span>
-                    {item.m.internal && <span className="text-[10px] bg-yellow-100 text-yellow-800 rounded px-1.5 py-0.5">🔒 Internal note</span>}
+                    {item.m.internal && <span className="text-[10px] bg-yellow-100 text-yellow-800 rounded px-1.5 py-0.5"><Bi name="lock-fill" size={10} /> Internal note</span>}
                   </div>
                   <OwnComment mine={item.m.sender_id === user?.id} body={item.m.body} editedAt={item.m.edited_at}
                     onSave={body => api.tickets.editMessage(ticketId, item.m.id, body).then(load)}
@@ -551,7 +555,7 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
             {replyFiles.map((f, i) => (
               <span key={i} className="flex items-center gap-1.5 rounded-md bg-gray-100 px-2 py-1 text-xs text-gray-700 max-w-full">
                 <IconClip width={13} height={13} /><span className="truncate max-w-[180px]">{f.name}</span>
-                <button aria-label={`Remove ${f.name}`} onClick={() => setReplyFiles(cur => cur.filter((_, j) => j !== i))} className="text-gray-400 hover:text-red-500">✕</button>
+                <button aria-label={`Remove ${f.name}`} onClick={() => setReplyFiles(cur => cur.filter((_, j) => j !== i))} className="text-gray-400 hover:text-red-500"><Bi name="x-lg" size={12} /></button>
               </span>
             ))}
           </div>

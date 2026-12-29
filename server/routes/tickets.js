@@ -15,7 +15,6 @@ r.use(requireAuth)
 
 const now = () => new Date().toISOString()
 // Every new ticket gets these subtasks (mirrors the "acknowledge the requestor" step in the Asana workflow)
-const DEFAULT_SUBTASKS = ['Send acknowledgement response to requestor']
 const MAX_FILE_BYTES = 10 * 1024 * 1024
 const isStaff = u => STAFF_ROLES.includes(u.role)
 
@@ -174,9 +173,6 @@ r.post('/', async (req, res) => {
      t.requestor_id, t.req_name, t.req_email, t.due_date, t.created_at, t.updated_at, t.resolved_at, t.client, t.site]
   )
   await addAudit(t.id, { actor: req.user.name, action: 'created', field: null, from: null, to: `Ticket #${t.num} created` })
-  for (const title of DEFAULT_SUBTASKS) {
-    await pool.query('INSERT INTO subtasks (id,ticket_id,title,done,assignee,created_at) VALUES ($1,$2,$3,false,$4,$5)', [randomUUID(), t.id, title, assignee, now()])
-  }
   if (assignee) {
     const { rows: [a] } = await pool.query('SELECT name,email FROM users WHERE id = $1', [assignee])
     await addAudit(t.id, { actor: 'System', action: 'auto-assigned', field: 'Assignee', from: 'Unassigned', to: `${a?.name || '?'} (auto-routed)` })

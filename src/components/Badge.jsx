@@ -1,3 +1,4 @@
+import { Bi } from './Icons.jsx'
 export function StatusBadge({ status }) {
   const map = {
     open: 'bg-blue-100 text-blue-700',
@@ -20,7 +21,7 @@ export function PriorityBadge({ priority }) {
     high: 'bg-orange-100 text-orange-700',
     urgent: 'bg-red-100 text-red-700',
   }
-  const icons = { low: '↓', medium: '→', high: '↑', urgent: '⚡' }
+  const icons = { low: <Bi name="arrow-down" size={11} />, medium: <Bi name="arrow-right" size={11} />, high: <Bi name="arrow-up" size={11} />, urgent: <Bi name="lightning-charge-fill" size={11} /> }
   return (
     <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${map[priority] || map.medium}`}>
       {icons[priority]} {priority === 'urgent' ? 'critical' : priority}

@@ -10,6 +10,7 @@ import { withMentions, useMentionInput, OwnComment, CollaboratorsField } from '.
 import AttachmentPreview from './AttachmentPreview.jsx'
 import { Field, SectionHeader, FIELD_CTRL, AttachmentItem } from './PanelParts.jsx'
 import { CircleIcon, CompleteCircle, IconPlus, IconClose, IconClip } from './Icons.jsx'
+import { Bi } from './Icons.jsx'
 
 function eventText(a) {
   switch (a.action) {
@@ -324,7 +325,7 @@ export default function TaskPanel({ taskId, version, users, projects, context, c
           {[['comments', 'Comments'], ['all', 'All activity']].map(([k, label]) => (
             <button key={k} onClick={() => setTab(k)} className={`px-3 py-1.5 text-sm -mb-px border-b-2 ${tab === k ? 'border-blue-600 text-blue-700 font-medium' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{label}</button>
           ))}
-          <button onClick={() => setNewestFirst(n => !n)} className="ml-auto text-xs text-gray-500 hover:text-gray-800">⇅ {newestFirst ? 'Newest' : 'Oldest'}</button>
+          <button onClick={() => setNewestFirst(n => !n)} className="ml-auto text-xs text-gray-500 hover:text-gray-800"><Bi name="arrow-down-up" /> {newestFirst ? 'Newest' : 'Oldest'}</button>
         </div>
         <div className="space-y-3">
           {feed.length === 0 && <div className="text-sm text-gray-400">No {tab === 'comments' ? 'comments' : 'activity'} yet.</div>}

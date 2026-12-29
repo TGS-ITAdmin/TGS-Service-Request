@@ -8,6 +8,7 @@ import { useAuth, isStaff, canEditTicket } from '../AuthContext.jsx'
 import { rangeFor, inRange, rangeLabel } from '../lib/week.js'
 import { PRIORITIES, PRIORITY_META, STATUSES, STATUS_META, isDone, formatDue, DUE_TONE } from '../lib/meta.js'
 import { CompleteCircle, IconClip, IconComment, IconSubtask, IconPlus, IconList, IconBoard, IconFilter } from '../components/Icons.jsx'
+import { Bi } from '../components/Icons.jsx'
 
 const stop = (e) => e.stopPropagation()
 
@@ -242,7 +243,7 @@ export default function TicketsWorkspace({ selectedId, onSelect, onNew, refreshK
         {loading && <div className="p-8 text-center text-gray-400">Loading…</div>}
         {!loading && visible.length === 0 && (
           <div className="p-10 text-center text-gray-400">
-            <div className="text-4xl mb-2">🎫</div>
+            <div className="text-4xl mb-2 text-gray-300"><Bi name="ticket-perforated" size={40} /></div>
             {tickets.length === 0 ? 'No tickets yet.' : 'No tickets match your filters.'}
           </div>
         )}
@@ -251,7 +252,7 @@ export default function TicketsWorkspace({ selectedId, onSelect, onNew, refreshK
             {g.label && (
               <button onClick={() => setCollapsed(c => { const n = new Set(c); n.has(g.key) ? n.delete(g.key) : n.add(g.key); return n })}
                 className="w-full flex items-center gap-2 px-3 py-2 bg-gray-50 border-b border-gray-200 text-sm font-semibold text-gray-700 text-left">
-                <span className="text-xs text-gray-400">{collapsed.has(g.key) ? '▸' : '▾'}</span>
+                <span className="text-xs text-gray-400"><Bi name={collapsed.has(g.key) ? 'chevron-right' : 'chevron-down'} size={12} /></span>
                 {g.label}<span className="text-xs font-normal text-gray-400">{g.items.length}</span>
               </button>
             )}

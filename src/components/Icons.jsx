@@ -1,16 +1,27 @@
-const base = { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }
+// All icons in the app are Bootstrap Icons (https://icons.getbootstrap.com), bundled with the app.
+// <Bi name="trash" /> renders the icon; the Icon* components below keep the old names and sizes.
+export function Bi({ name, size, width, className = '', style, title, ...rest }) {
+  const px = size ?? width ?? 14
+  return <i className={`bi bi-${name} ${className}`} style={{ fontSize: px, lineHeight: 1, verticalAlign: '-0.125em', ...style }} title={title} aria-hidden={title ? undefined : 'true'} {...(rest['data-testid'] ? { 'data-testid': rest['data-testid'] } : {})} />
+}
+const make = (name) => (p = {}) => <Bi name={name} width={p.width} height={p.height} className={p.className} style={p.style} title={p.title} />
 
-export const IconCheck = (p) => <svg {...base} {...p}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-export const IconClip = (p) => <svg {...base} {...p}><path d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.4 3.4 0 014.8 4.8l-8.6 8.6a1.7 1.7 0 01-2.4-2.4l7.9-7.9" /></svg>
-export const IconComment = (p) => <svg {...base} {...p}><path d="M21 12a8 8 0 01-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1121 12z" /></svg>
-export const IconSubtask = (p) => <svg {...base} {...p}><path d="M6 4v8a3 3 0 003 3h8" /><path d="M14 11l4 4-4 4" /></svg>
-export const IconPlus = (p) => <svg {...base} {...p}><path d="M12 5v14M5 12h14" /></svg>
-export const IconClose = (p) => <svg {...base} {...p}><path d="M6 6l12 12M18 6L6 18" /></svg>
-export const IconDownload = (p) => <svg {...base} {...p}><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /></svg>
-export const IconFile = (p) => <svg {...base} {...p}><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z" /><path d="M14 3v5h5" /></svg>
-export const IconList = (p) => <svg {...base} {...p}><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg>
-export const IconBoard = (p) => <svg {...base} {...p}><rect x="3" y="4" width="5" height="16" rx="1" /><rect x="10" y="4" width="5" height="10" rx="1" /><rect x="17" y="4" width="4" height="13" rx="1" /></svg>
-export const IconFilter = (p) => <svg {...base} {...p}><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg>
+export const IconCheck = make('check-lg')
+export const IconClip = make('paperclip')
+export const IconComment = make('chat-left-text')
+export const IconSubtask = make('arrow-return-right')
+export const IconPlus = make('plus-lg')
+export const IconClose = make('x-lg')
+export const IconDownload = make('download')
+export const IconFile = make('file-earmark')
+export const IconList = make('list-ul')
+export const IconBoard = make('kanban')
+export const IconFilter = make('funnel')
+export const IconLink = make('link-45deg')
+export const IconExpand = make('arrows-fullscreen')
+export const IconCollapse = make('fullscreen-exit')
+export const IconTrash = make('trash')
+export const IconCheckSmall = make('check-lg')
 
 // Purely visual circle (use inside other buttons). done => filled green with check.
 export function CircleIcon({ done, size = 18 }) {
@@ -22,7 +33,7 @@ export function CircleIcon({ done, size = 18 }) {
       }`}
       style={{ width: size, height: size }}
     >
-      <IconCheck width={size - 6} height={size - 6} strokeWidth={3} />
+      <IconCheck width={size - 6} height={size - 6} style={{ WebkitTextStroke: '1px' }} />
     </span>
   )
 }
@@ -41,7 +52,7 @@ export function CompleteCircle({ done, onClick, disabled, size = 18, title }) {
       } ${disabled ? 'cursor-default' : 'cursor-pointer'}`}
       style={{ width: size, height: size }}
     >
-      <IconCheck width={size - 6} height={size - 6} strokeWidth={3} />
+      <IconCheck width={size - 6} height={size - 6} style={{ WebkitTextStroke: '1px' }} />
     </button>
   )
 }

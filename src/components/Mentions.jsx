@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react'
+import { Bi } from './Icons.jsx'
 
 // Shows "@Name" for each mentioned person highlighted inside a comment
 export function withMentions(body, mentions = []) {
@@ -103,7 +104,7 @@ export function CollaboratorsField({ collaborators, staff, onAdd, onRemove, canR
           {collaborators.map(c => (
             <span key={c.id} className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 rounded-full pl-2 pr-1 py-0.5">
               {c.name}
-              {canRemove(c) && <button type="button" aria-label={`Remove ${c.name}`} title="Remove collaborator" className="w-4 h-4 rounded-full hover:bg-blue-100 leading-none" onClick={() => onRemove(c)}>×</button>}
+              {canRemove(c) && <button type="button" aria-label={`Remove ${c.name}`} title="Remove collaborator" className="w-4 h-4 rounded-full hover:bg-blue-100 leading-none" onClick={() => onRemove(c)}><Bi name="x" size={12} /></button>}
             </span>
           ))}
         </div>

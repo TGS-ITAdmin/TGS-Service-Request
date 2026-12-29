@@ -4,6 +4,7 @@ import { api } from '../api.js'
 import { notifyError } from '../lib/errors.js'
 import { previewInfo, fmtSize } from '../lib/meta.js'
 import { IconClose, IconDownload, IconFile } from './Icons.jsx'
+import { Bi } from './Icons.jsx'
 
 const MAX_TEXT_CHARS = 200000
 
@@ -111,11 +112,11 @@ export default function AttachmentPreview({ ticketId, items, startId, onClose, s
       </div>
       <div className="relative flex-1 min-h-0 flex items-center justify-center px-16 pb-8">
         {items.length > 1 && (
-          <button onClick={(e) => { stop(e); go(-1) }} aria-label="Previous attachment" className="absolute left-4 top-1/2 -translate-y-1/2 rounded-full bg-white/15 hover:bg-white/30 text-white w-10 h-10 text-2xl leading-none">‹</button>
+          <button onClick={(e) => { stop(e); go(-1) }} aria-label="Previous attachment" className="absolute left-4 top-1/2 -translate-y-1/2 rounded-full bg-white/15 hover:bg-white/30 text-white w-10 h-10 text-2xl leading-none"><Bi name="chevron-left" size={20} /></button>
         )}
         <div className="w-full h-full flex items-center justify-center" onClick={stop}>{body}</div>
         {items.length > 1 && (
-          <button onClick={(e) => { stop(e); go(1) }} aria-label="Next attachment" className="absolute right-4 top-1/2 -translate-y-1/2 rounded-full bg-white/15 hover:bg-white/30 text-white w-10 h-10 text-2xl leading-none">›</button>
+          <button onClick={(e) => { stop(e); go(1) }} aria-label="Next attachment" className="absolute right-4 top-1/2 -translate-y-1/2 rounded-full bg-white/15 hover:bg-white/30 text-white w-10 h-10 text-2xl leading-none"><Bi name="chevron-right" size={20} /></button>
         )}
       </div>
     </div>,

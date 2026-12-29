@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { useAuth } from '../AuthContext.jsx'
 import { Modal } from '../components/Modal.jsx'
+import { Bi } from '../components/Icons.jsx'
 
 // forced=true: full-screen gate shown when an admin issued a temporary password.
 // forced=false: regular modal opened from the sidebar.
@@ -68,7 +69,7 @@ export default function ChangePassword({ forced = false, onClose }) {
     <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-6">
-          <div className="text-3xl mb-1">🔑</div>
+          <div className="text-3xl mb-1 text-blue-600"><Bi name="key-fill" size={32} /></div>
           <div className="text-xl font-bold text-gray-900">Set your password</div>
         </div>
         <div className="card p-6">{body}</div>

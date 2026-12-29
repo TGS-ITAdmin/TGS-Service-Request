@@ -4,6 +4,7 @@ import { notifyError } from '../lib/errors.js'
 import { Avatar } from '../components/Badge.jsx'
 import { Modal } from '../components/Modal.jsx'
 import { useAuth, ROLES, canManageRole, assignableRoles, IT_DEPT, PERMS, PERM_LABEL, isIT, canManageAccounts, hasPerm, canSetPerms } from '../AuthContext.jsx'
+import { Bi } from '../components/Icons.jsx'
 
 const ROLE_INFO = {
   owner:     { label: 'Owner',     desc: 'Top level. Everything an Admin can do, every project, and the only role that can create, change or remove Admin and Owner accounts.', cls: 'bg-amber-100 text-amber-800' },
@@ -66,7 +67,7 @@ function CopyButton({ text }) {
   return (
     <button type="button" className="btn-secondary text-xs" onClick={async () => {
       try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch { /* ignore */ }
-    }}>{copied ? '✓ Copied' : 'Copy'}</button>
+    }}>{copied ? <><Bi name="check-lg" /> Copied</> : <><Bi name="clipboard" /> Copy</>}</button>
   )
 }
 
@@ -218,7 +219,7 @@ export default function PeopleSettings() {
         <div className="mb-4 bg-blue-50 border border-blue-200 text-blue-900 rounded-lg px-4 py-3 text-sm">
           <div className="flex items-start justify-between gap-4">
             <div className="font-semibold">{notice.title}</div>
-            <button className="text-blue-500 hover:text-blue-700" onClick={() => setNotice(null)}>✕</button>
+            <button className="text-blue-500 hover:text-blue-700" onClick={() => setNotice(null)} aria-label="Dismiss"><Bi name="x-lg" /></button>
           </div>
           <div className="mt-2 flex items-center gap-2 flex-wrap">
             <span>Temporary password:</span>
@@ -242,7 +243,7 @@ export default function PeopleSettings() {
                 <option value="">All roles</option>
                 {ROLES.map(r => <option key={r} value={r}>{ROLE_INFO[r].label}</option>)}
               </select>
-              {admin && <button className="btn-primary" onClick={() => { setError(''); setShowNewUser(true) }}>＋ Add Person</button>}
+              {admin && <button className="btn-primary" onClick={() => { setError(''); setShowNewUser(true) }}><Bi name="plus-lg" /> Add Person</button>}
             </div>
           </div>
 
@@ -331,7 +332,7 @@ export default function PeopleSettings() {
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-3">
                             {manageable && !isSelf && <button className="text-xs text-blue-600 hover:underline whitespace-nowrap" onClick={() => openReset(u)}>Reset password</button>}
-                            {manageable && !isSelf && !lastOwner && <button className="text-gray-300 hover:text-red-500 transition-colors" title="Remove user" onClick={() => deleteUser(u)}>✕</button>}
+                            {manageable && !isSelf && !lastOwner && <button className="text-gray-300 hover:text-red-500 transition-colors" title="Remove user" onClick={() => deleteUser(u)} aria-label="Remove user"><Bi name="trash" size={15} /></button>}
                           </div>
                         </td>
                       )}
@@ -348,7 +349,7 @@ export default function PeopleSettings() {
         <div>
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-lg font-semibold text-gray-700">Departments ({departments.length})</h2>
-            {canDepts && <button className="btn-primary" onClick={() => { setError(''); setShowNewDept(true) }}>＋ Add Department</button>}
+            {canDepts && <button className="btn-primary" onClick={() => { setError(''); setShowNewDept(true) }}><Bi name="plus-lg" /> Add Department</button>}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {departments.map(d => (
@@ -365,7 +366,7 @@ export default function PeopleSettings() {
                     )}
                   </div>
                 </div>
-                {canDepts && d.id !== IT_DEPT && <button className="text-gray-300 hover:text-red-500 transition-colors" title="Delete department" onClick={() => deleteDept(d.id)}>✕</button>}
+                {canDepts && d.id !== IT_DEPT && <button className="text-gray-300 hover:text-red-500 transition-colors" title="Delete department" onClick={() => deleteDept(d.id)} aria-label="Delete department"><Bi name="trash" size={15} /></button>}
               </div>
             ))}
           </div>

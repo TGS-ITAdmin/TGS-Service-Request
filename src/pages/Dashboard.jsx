@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { api } from '../api.js'
+import { Bi } from '../components/Icons.jsx'
 
 export default function Dashboard({ onSelect }) {
   const [tickets, setTickets] = useState([])
@@ -44,7 +45,7 @@ export default function Dashboard({ onSelect }) {
           <p className="text-sm text-gray-500">{label}</p>
           <p className={`text-3xl font-bold mt-1 ${color}`}>{value ?? '—'}</p>
         </div>
-        <span className="text-2xl">{icon}</span>
+        <Bi name={icon} size={26} className="text-gray-400" />
       </div>
     </div>
   )
@@ -63,10 +64,10 @@ export default function Dashboard({ onSelect }) {
       <h1 className="text-2xl font-bold text-gray-900 mb-6">Dashboard</h1>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <StatCard label="Total Tickets" value={stats.total} color="text-gray-900" icon="🎫" />
-        <StatCard label="Open" value={stats.open} color="text-blue-600" icon="📬" />
-        <StatCard label="In Progress" value={stats.in_progress} color="text-yellow-600" icon="⚙️" />
-        <StatCard label="Critical" value={stats.urgent} color="text-red-600" icon="⚡" />
+        <StatCard label="Total Tickets" value={stats.total} color="text-gray-900" icon="ticket-perforated" />
+        <StatCard label="Open" value={stats.open} color="text-blue-600" icon="envelope-open" />
+        <StatCard label="In Progress" value={stats.in_progress} color="text-yellow-600" icon="gear" />
+        <StatCard label="Critical" value={stats.urgent} color="text-red-600" icon="lightning-charge-fill" />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

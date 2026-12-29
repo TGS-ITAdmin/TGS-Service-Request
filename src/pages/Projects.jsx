@@ -5,6 +5,7 @@ import { StarButton } from '../components/StarButton.jsx'
 import ProjectView from './ProjectView.jsx'
 import { NewProjectDialog } from '../components/ProjectDialogs.jsx'
 import { PRIVACY_LABEL } from '../../shared/projects.js'
+import { Bi } from '../components/Icons.jsx'
 
 function ProjectCard({ p, onOpen, onStar }) {
   const pct = p.item_total ? Math.round((p.item_done / p.item_total) * 100) : 0
@@ -41,12 +42,12 @@ export default function Projects({ openId, onOpen, projects, load }) {
       <div className="max-w-5xl mx-auto">
         <div className="flex items-center mb-6">
           <div><h1 className="text-2xl font-bold text-gray-900">Projects</h1><p className="text-sm text-gray-500">Groups of tasks and service requests your team works on together.</p></div>
-          <button className="btn-primary ml-auto" onClick={() => setShowNew(true)}>＋ New project</button>
+          <button className="btn-primary ml-auto" onClick={() => setShowNew(true)}><Bi name="plus-lg" /> New project</button>
         </div>
         {projects === null && <div className="text-gray-400">Loading…</div>}
         {projects && active.length === 0 && (
           <div className="card p-10 text-center text-gray-500">
-            <div className="text-3xl mb-2">📋</div><div className="font-medium text-gray-800">No projects yet</div>
+            <div className="text-3xl mb-2 text-gray-300"><Bi name="kanban" size={34} /></div><div className="font-medium text-gray-800">No projects yet</div>
             <p className="text-sm mt-1">Create a project to plan work as tasks, sections and a board.</p>
             <button className="btn-primary mx-auto mt-4" onClick={() => setShowNew(true)}>Create your first project</button>
           </div>
@@ -54,7 +55,7 @@ export default function Projects({ openId, onOpen, projects, load }) {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{active.map(p => <ProjectCard key={p.id} p={p} onOpen={() => onOpen(p.id)} onStar={() => star(p)} />)}</div>
         {archived.length > 0 && (
           <div className="mt-8">
-            <button className="text-sm text-gray-500 hover:text-gray-800" onClick={() => setShowArchived(s => !s)}>{showArchived ? '▾' : '▸'} Archived ({archived.length})</button>
+            <button className="text-sm text-gray-500 hover:text-gray-800" onClick={() => setShowArchived(s => !s)}><Bi name={showArchived ? 'chevron-down' : 'chevron-right'} size={12} /> Archived ({archived.length})</button>
             {showArchived && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 mt-3">{archived.map(p => <ProjectCard key={p.id} p={p} onOpen={() => onOpen(p.id)} onStar={() => star(p)} />)}</div>}
           </div>
         )}
