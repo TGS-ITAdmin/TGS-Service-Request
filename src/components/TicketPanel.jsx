@@ -39,7 +39,9 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [titleDraft, setTitleDraft] = useState('')
-  const [tab, setTab] = useState('all')                // all | comments
+  const [tab, setTab] = useState('comments')           // comments | all
+  const [full, setFull] = useState(false)              // centered, half-screen view
+  const [linkCopied, setLinkCopied] = useState(false)
   const [newestFirst, setNewestFirst] = useState(false)
   const [reply, setReply] = useState('')
   const [replyFiles, setReplyFiles] = useState([])   // files picked for the comment being written
@@ -72,7 +74,7 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
     }
   }, [ticketId])
 
-  useEffect(() => { setData(null); setError(''); setAddingSub(false); setReply(''); setPreviewId(null) }, [ticketId])
+  useEffect(() => { setData(null); setError(''); setAddingSub(false); setReply(''); setPreviewId(null); setTab('comments') }, [ticketId])
   useEffect(() => { load() }, [load, version])
   useEffect(() => { setPeople([]); setMentions([]); setMentionQuery(null); if (staff) api.tickets.mentionable(ticketId).then(setPeople).catch(() => {}) }, [ticketId, staff])
 
@@ -81,6 +83,12 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
   }
   const patch = (fields) => run(() => api.tickets.update(ticketId, fields))
   // the ticket is gone from the list after this, so close the panel and refresh the list instead of reloading it
+  const copyLink = async () => {
+    const url = `${window.location.origin}/?ticket=${ticketId}`
+    try { await navigator.clipboard.writeText(url) }
+    catch { window.prompt('Copy this ticket link:', url); return }
+    setLinkCopied(true); setTimeout(() => setLinkCopied(false), 2000)
+  }
   const removeTicket = async () => { try { await api.tickets.remove(ticketId); onClose?.(); onChanged?.() } catch (e) { notifyError(e) } }
 
   const feed = useMemo(() => {
@@ -214,7 +222,9 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
   }
 
   return (
-    <aside className="w-[520px] max-w-[55vw] border-l border-gray-200 bg-white flex flex-col flex-shrink-0 min-h-0" data-testid="ticket-panel">
+    <aside className={full
+      ? 'fixed inset-0 m-auto z-40 w-1/2 min-w-[560px] max-w-[96vw] h-[92vh] rounded-xl border border-gray-200 bg-white flex flex-col min-h-0 shadow-[0_0_0_100vmax_rgba(15,23,42,0.45)]'
+      : 'w-[520px] max-w-[55vw] border-l border-gray-200 bg-white flex flex-col flex-shrink-0 min-h-0'} data-testid="ticket-panel">
       {/* Top bar */}
       <div className="flex items-center gap-3 px-5 py-3 border-b border-gray-100 flex-shrink-0">
         {canEdit ? (
@@ -237,12 +247,16 @@ export default function TicketPanel({ ticketId, version, users, departments, onC
           </span>
         )}
         <span className="text-xs text-gray-400 font-mono">#{t.num}</span>
+        <span className="ml-auto flex items-center gap-3">
+          <button onClick={copyLink} className="text-xs text-gray-500 hover:text-blue-600" title="Copy a link to this ticket to share it" data-testid="ticket-link">{linkCopied ? '✓ Link copied' : '🔗 Get ticket link'}</button>
+          <button onClick={() => setFull(f => !f)} className="text-xs text-gray-500 hover:text-blue-600" title={full ? 'Back to the side panel' : 'Open in the middle of the screen'} data-testid="ticket-full">{full ? '⤡ Exit full view' : '⤢ Full view'}</button>
+        </span>
         {canDeleteTicket(user, t) && (
           <button
             onClick={() => { if (confirm(`Delete ticket #${t.num}? It moves to the Archive, where you can restore it.`)) removeTicket() }}
-            className="ml-auto text-xs text-gray-400 hover:text-red-600" data-testid="delete-ticket">Delete ticket</button>
+            className="text-xs text-gray-400 hover:text-red-600" data-testid="delete-ticket">Delete ticket</button>
         )}
-        <button onClick={onClose} title="Close panel" className={(canDeleteTicket(user, t) ? "" : "ml-auto ") + "text-gray-400 hover:text-gray-700 p-1"}><IconClose width={18} height={18} /></button>
+        <button onClick={onClose} title="Close panel" className="text-gray-400 hover:text-gray-700 p-1"><IconClose width={18} height={18} /></button>
       </div>
 
       {/* Scrollable body */}

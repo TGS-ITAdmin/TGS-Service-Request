@@ -203,6 +203,11 @@ async function main() {
   {
     const waitMail = async (to, re) => { for (let i = 0; i < 40; i++) { const l = (await call(owner.token, 'GET', '/emails')).body.filter(e => e.to === to && re.test(e.subject)); if (l.length) return l; await new Promise(r => setTimeout(r, 250)) } return [] }
     assert.equal((await waitMail(alice.user.email, /added you as a collaborator on task/)).length, 1); ok('task collaborator added by hand is emailed')
+    const sb = await call(bob.token, 'POST', `/tasks/${ht.task_id}/subtasks`, { title: 'Mail me', assignee: alice.user.id })
+    assert.equal(sb.status, 201)
+    assert.equal((await waitMail(alice.user.email, /assigned you a subtask on/)).length, 1); ok('assigning a subtask emails the assignee')
+    const st = await call(owner.token, 'GET', '/emails/status'); assert.equal(st.status, 200); assert.ok(['resend', 'smtp', 'test-inbox'].includes(st.body.method))
+    const tt = await call(owner.token, 'POST', '/emails/test'); assert.equal(tt.status, 200); assert.equal(tt.body.to, owner.user.email); ok('email status and test button')
     await call(bob.token, 'PATCH', `/tasks/${ht.task_id}`, { title: 'Hidden task renamed' })
     assert.ok((await waitMail(alice.user.email, /Task updated by/)).length >= 1); ok('task changes are emailed to the collaborator')
   }

@@ -287,8 +287,16 @@ r.post('/:id/subtasks', async (req, res) => {
   const sub = { id: randomUUID(), task_id: ctx.task.id, title, done: false, assignee, created_at: now(), done_at: null }
   await pool.query('INSERT INTO task_subtasks (id,task_id,title,done,assignee,created_at) VALUES ($1,$2,$3,false,$4,$5)', [sub.id, sub.task_id, title, assignee, sub.created_at])
   await touch(sub.task_id); await log(sub.task_id, req.user.name, { action: 'subtask-added', field: 'Subtask', to: title })
+  mailSubtaskAssignee(ctx.task, assignee, title, req.user)
   res.status(201).json(sub)
 })
+
+// A subtask handed to someone emails them (not when you give it to yourself)
+async function mailSubtaskAssignee(task, assigneeId, title, actor) {
+  if (!assigneeId || assigneeId === actor.id) return
+  const { rows: [a] } = await pool.query('SELECT email FROM users WHERE id = $1', [assigneeId])
+  if (a?.email) sendMail({ to: a.email, subject: `${actor.name} assigned you a subtask on: ${task.title}`, html: taskNotificationEmail(task.title, title, undefined, `${actor.name} assigned you a subtask`) }).catch(() => {})
+}
 
 r.patch('/:id/subtasks/:sid', async (req, res) => {
   const ctx = await loadTask(req, res); if (!ctx) return
@@ -302,6 +310,7 @@ r.patch('/:id/subtasks/:sid', async (req, res) => {
   if (b.assignee !== undefined) { assignee = await staffOnly(b.assignee || null); if (assignee === undefined) return bad(res, 'Subtasks can only be assigned to staff', 'not_staff') }
   await pool.query('UPDATE task_subtasks SET title=$1, done=$2, assignee=$3, done_at=$4 WHERE id=$5', [title, done, assignee, done ? (s.done ? s.done_at : now()) : null, s.id])
   if (done !== s.done) { await touch(s.task_id); await log(s.task_id, req.user.name, { action: done ? 'subtask-done' : 'subtask-reopened', field: 'Subtask', to: title }) }
+  if (assignee !== s.assignee) mailSubtaskAssignee(ctx.task, assignee, title, req.user)
   res.json((await pool.query('SELECT * FROM task_subtasks WHERE id=$1', [s.id])).rows[0])
 })
 

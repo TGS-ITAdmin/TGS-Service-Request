@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { notifyError } from './lib/errors.js'
 import { api } from './api.js'
 import Dashboard from './pages/Dashboard.jsx'
 import TicketsWorkspace from './pages/TicketsWorkspace.jsx'
@@ -12,6 +13,13 @@ import ChangePassword from './pages/ChangePassword.jsx'
 import { AuthProvider, useAuth, isStaff, isAdmin } from './AuthContext.jsx'
 import { Avatar } from './components/Badge.jsx'
 
+// A shared ticket link looks like https://your-site/?ticket=<id>. Remember it across the sign-in screen, then open it.
+const OPEN_KEY = 'hd_open_ticket'
+try {
+  const q = new URLSearchParams(window.location.search).get('ticket')
+  if (q) { sessionStorage.setItem(OPEN_KEY, q); window.history.replaceState({}, '', window.location.pathname) }
+} catch {}
+
 function Shell() {
   const { user, checking, unreachable, retry, logout, viewing, canViewAs, startViewAs, stopViewAs } = useAuth()
   const [page, setPage] = useState('dashboard')
@@ -22,6 +30,20 @@ function Shell() {
   const [showPassword, setShowPassword] = useState(false)
 
   const refresh = () => setRefreshKey(k => k + 1)
+
+  useEffect(() => {
+    if (!user) return
+    try {
+      const id = sessionStorage.getItem(OPEN_KEY)
+      if (id) {
+        sessionStorage.removeItem(OPEN_KEY)
+        // emails link by ticket number (…/?ticket=1051), the copied link uses the id
+        const open = (tid) => { setSelectedTicket(tid); setPage('tickets') }
+        if (/^\d+$/.test(id)) api.tickets.idByNum(id).then(r => open(r.id)).catch(() => { setPage('tickets'); notifyError(new Error(`Ticket #${id} was not found, or you do not have access to it.`)) })
+        else open(id)
+      }
+    } catch {}
+  }, [user])
 
   // Projects feed both the Projects page and the sidebar shortcuts (null = still loading / not staff)
   const [projects, setProjects] = useState(null)

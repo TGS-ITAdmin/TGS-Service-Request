@@ -234,6 +234,17 @@ async function main() {
     assert.equal(toReq.length, 1); ok('internal notes never reach the Requestor')
   }
 
+  // ---- ticket links in emails: /?ticket=<number> resolves to the ticket for people who can see it
+  {
+    const bn = await call(owner.token, 'GET', `/tickets/by-num/${tFin.num}`)
+    S(bn, 200, 'owner resolves a ticket number'); assert.equal(bn.body.id, tFin.id)
+    S(await call(hal.token, 'GET', `/tickets/by-num/${tFin.num}`), 403, 'no access, no ticket')
+    S(await call(owner.token, 'GET', '/tickets/by-num/999999'), 404, 'unknown number')
+    const { notificationEmail, APP_URL } = await import('../server/email.js')
+    assert.ok(notificationEmail('T', 'b', 1051, 'h').includes(`${APP_URL}/?ticket=1051`)); assert.ok(!notificationEmail('T', 'b', 0).includes('?ticket='))
+    ok('ticket emails carry an Open ticket link')
+  }
+
   // ---- add a collaborator by hand; edit and delete own comments
   const hand = await mk('Payroll Dispute', 'Manual collab')
   S(await call(hal.token, 'POST', `/tickets/${hand.id}/collaborators`, { user_id: hal.user.id }), 403, 'out-of-scope Admin cannot add collaborators')

@@ -93,3 +93,10 @@ Owner-only "Created" filter in the Tickets filter bar: any time / this week / la
 
 ## Email notifications (who is told what)
 `server/notify.js` decides the audience: tickets → the Requestor, the assignee and every collaborator; tasks → the assignee and every collaborator. The person who made the change is never emailed. Emails: new ticket (Requestor confirmation, and the assignee when auto-routed); assigned by hand (new assignee, plus "updated" to the others); any field change on a ticket (status, priority, department, category, due date, subject, assignee) to all three; resolved (Requestor); reopened (assignee, collaborators); new comment (Requestor for public comments only, assignee, collaborators, earlier commenters, @mentioned); edited comment (same audience; Requestor only for public comments); collaborator added by hand (that person). Tasks: assigned, any change/completion, comments, edited comments, collaborator added. `GET /api/emails` (Owner/IT) shows the last 200.
+
+**Emails tab.** People & Departments → "emails" (Owner / IT): shows the mail service in use (Resend / SMTP / test inbox), the From address, a "Send test email to me" button and the recent send log with each failure reason. `GET /api/emails/status`, `POST /api/emails/test`. Subtasks assigned to someone also email them.
+
+## Ticket panel: link, full view, default tab
+The ticket panel opens on **Comments** (not All activity). "Full view" shows it centered at 50% of the screen width over a dimmed page. "Get ticket link" copies `<site>/?ticket=<id>`; opening that link (signing in first if needed) selects the ticket on the Tickets page (`App.jsx`, `hd_open_ticket` in sessionStorage). People still need access to the ticket to see it.
+
+**Email links.** Ticket emails have an "Open ticket #N" button to `APP_URL/?ticket=N` (APP_URL env, default the Railway address; `GET /api/tickets/by-num/:num` resolves the number for people who may see the ticket). Task emails have no link yet.

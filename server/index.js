@@ -10,7 +10,7 @@ import departmentsRouter from './routes/departments.js'
 import projectsRouter from './routes/projects.js'
 import archiveRouter from './routes/archive.js'
 import tasksRouter from './routes/tasks.js'
-import { sentEmails } from './email.js'
+import { sentEmails, sendMail, notificationEmail, mailStatus } from './email.js'
 import { requireAuth, requireManageAccounts } from './auth.js'
 import { initDb } from './db.js'
 import { describeAll } from '../shared/index.js'
@@ -38,6 +38,12 @@ app.use('/api/archive', archiveRouter)
 app.get('/api/machines', requireAuth, (req, res) => res.json(describeAll()))
 
 app.get('/api/emails', requireAuth, requireManageAccounts, (req, res) => res.json(sentEmails))
+// Which mail service is in use (never the secrets) and a button-friendly test message to yourself
+app.get('/api/emails/status', requireAuth, requireManageAccounts, (req, res) => res.json(mailStatus()))
+app.post('/api/emails/test', requireAuth, requireManageAccounts, async (req, res) => {
+  const r = await sendMail({ to: req.user.email, subject: 'HelpDesk test email', html: notificationEmail('Test email', 'If you can read this, HelpDesk can send email.', 0, 'Email test') })
+  res.json({ ...r, to: req.user.email, error: r.error || null })
+})
 
 // Serve the built React SPA (npm run build → dist/)
 const distDir = join(__dirname, '../dist')

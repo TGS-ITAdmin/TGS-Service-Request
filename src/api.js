@@ -69,6 +69,7 @@ export const api = {
   tickets: {
     list: () => req('GET', '/tickets'),
     get: (id) => req('GET', `/tickets/${id}`),
+    idByNum: (num) => req('GET', `/tickets/by-num/${num}`),
     create: (data) => req('POST', '/tickets', data),
     update: (id, data) => req('PATCH', `/tickets/${id}`, data),
     remove: (id) => req('DELETE', `/tickets/${id}`),
@@ -144,6 +145,11 @@ export const api = {
     },
     downloadAttachment: async (id, aid) => (await rawFetch('GET', `/tasks/${id}/attachments/${aid}`)).blob(),
     deleteAttachment: (id, aid) => req('DELETE', `/tasks/${id}/attachments/${aid}`),
+  },
+  emails: {
+    list: () => req('GET', '/emails'),
+    status: () => req('GET', '/emails/status'),
+    test: () => req('POST', '/emails/test'),
   },
   users: {
     list: () => req('GET', '/users'),

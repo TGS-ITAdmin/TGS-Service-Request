@@ -12,6 +12,49 @@ const ROLE_INFO = {
   requestor: { label: 'Requestor', desc: 'Can only create and follow their own tickets.',                                                                     cls: 'bg-gray-100 text-gray-600' },
 }
 
+function EmailsTab() {
+  const [status, setStatus] = useState(null)
+  const [log, setLog] = useState([])
+  const [result, setResult] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const load = () => { api.emails.status().then(setStatus).catch(notifyError); api.emails.list().then(setLog).catch(notifyError) }
+  useEffect(load, [])
+  const test = async () => { setBusy(true); setResult(null); try { setResult(await api.emails.test()) } catch (e) { notifyError(e) } finally { setBusy(false); load() } }
+  const failed = log.filter(e => e.error).length
+  return (
+    <div className="max-w-3xl space-y-5">
+      <div className="bg-white border border-gray-200 rounded-xl p-4 text-sm space-y-2">
+        <div><span className="text-gray-500">Sending with:</span> <strong>{status ? { resend: 'Resend', smtp: 'SMTP', 'test-inbox': 'Test inbox (nobody receives anything)' }[status.method] : '…'}</strong></div>
+        <div><span className="text-gray-500">From address:</span> <code>{status?.from}</code></div>
+        {status?.note && <div className="text-amber-700 bg-amber-50 rounded px-3 py-2">{status.note}</div>}
+        <div className="flex items-center gap-3 pt-1">
+          <button className="btn bg-blue-600 text-white hover:bg-blue-500" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send test email to me'}</button>
+          {result && (result.ok
+            ? <span className="text-green-700">Sent to {result.to}. Check your inbox (and spam).</span>
+            : <span className="text-red-700">Failed: {result.error}</span>)}
+        </div>
+      </div>
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="font-semibold text-gray-800">Recent emails {failed > 0 && <span className="text-red-600 text-sm font-normal">· {failed} failed</span>}</h2>
+          <button className="text-sm text-blue-600 hover:underline" onClick={load}>Refresh</button>
+        </div>
+        <p className="text-xs text-gray-500 mb-2">Since the server last started (latest 200). A failed row shows why the mail service refused it.</p>
+        <div className="bg-white border border-gray-200 rounded-xl divide-y divide-gray-100 text-sm">
+          {log.length === 0 && <div className="p-4 text-gray-500">Nothing sent yet.</div>}
+          {log.map((e, i) => (
+            <div key={i} className="px-4 py-2">
+              <div className="flex justify-between gap-3"><span className="truncate">{e.subject}</span><span className={e.error ? 'text-red-600' : 'text-green-700'}>{e.error ? 'failed' : 'sent'}</span></div>
+              <div className="text-xs text-gray-500">{e.to} · {new Date(e.at).toLocaleString()}</div>
+              {e.error && <div className="text-xs text-red-600 mt-0.5 break-words">{e.error}</div>}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function genPassword() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
   const bytes = crypto.getRandomValues(new Uint32Array(12))
@@ -161,13 +204,15 @@ export default function PeopleSettings() {
       <h1 className="text-2xl font-bold text-gray-900 mb-6">People & Departments</h1>
 
       <div className="flex gap-1 mb-6 bg-gray-100 rounded-lg p-1 w-fit">
-        {['people', 'departments'].map(t => (
+        {['people', 'departments', ...(admin ? ['emails'] : [])].map(t => (
           <button key={t} onClick={() => setTab(t)}
             className={`px-4 py-1.5 rounded-md text-sm font-medium capitalize transition-all ${tab === t ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>
             {t}
           </button>
         ))}
       </div>
+
+      {tab === 'emails' && admin && <EmailsTab />}
 
       {notice && (
         <div className="mb-4 bg-blue-50 border border-blue-200 text-blue-900 rounded-lg px-4 py-3 text-sm">

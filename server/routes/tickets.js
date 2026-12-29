@@ -98,6 +98,14 @@ r.get('/', async (req, res) => {
 })
 
 // GET /api/tickets/:id — full detail with messages + audit + rating
+// GET /api/tickets/by-num/:num — the id of ticket #num, so a link in an email (…/?ticket=1051) can open it
+r.get('/by-num/:num', async (req, res) => {
+  const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE num = $1 AND deleted_at IS NULL', [Number(req.params.num) || 0])
+  if (!t) return res.status(404).json({ error: 'Not found' })
+  if (!ticketVisible(req.user, t)) return res.status(403).json({ error: 'Forbidden' })
+  res.json({ id: t.id })
+})
+
 r.get('/:id', async (req, res) => {
   const { rows: [t] } = await pool.query('SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL', [req.params.id])
   if (!t) return res.status(404).json({ error: 'Not found' })
@@ -400,12 +408,20 @@ r.post('/:id/subtasks', requireStaff, async (req, res) => {
   await pool.query('INSERT INTO subtasks (id,ticket_id,title,done,assignee,created_at) VALUES ($1,$2,$3,false,$4,$5)', [sub.id, sub.ticket_id, sub.title, sub.assignee, sub.created_at])
   await pool.query('UPDATE tickets SET updated_at = $1 WHERE id = $2', [now(), t.id])
   await addAudit(t.id, { actor: req.user.name, action: 'subtask-added', field: 'Subtask', from: null, to: sub.title })
+  mailSubtaskAssignee(t, sub.assignee, sub.title, req.user)
   res.status(201).json(sub)
 })
 
+// A subtask handed to someone emails them (not when you give it to yourself)
+async function mailSubtaskAssignee(t, assigneeId, title, actor) {
+  if (!assigneeId || assigneeId === actor.id) return
+  const { rows: [a] } = await pool.query('SELECT email FROM users WHERE id = $1', [assigneeId])
+  if (a?.email) sendMail({ to: a.email, subject: `${actor.name} assigned you a subtask on ticket #${t.num}: ${title}`, html: notificationEmail(t.title, title, t.num, `${actor.name} assigned you a subtask`) }).catch(() => {})
+}
+
 // PATCH /api/tickets/:id/subtasks/:sid — { title?, done?, assignee? }
 r.patch('/:id/subtasks/:sid', requireStaff, async (req, res) => {
-  if (!(await loadStaffTicket(req, res))) return
+  const tOfSub = await loadStaffTicket(req, res); if (!tOfSub) return
   const { rows: [sub] } = await pool.query('SELECT * FROM subtasks WHERE id = $1 AND ticket_id = $2', [req.params.sid, req.params.id])
   if (!sub) return res.status(404).json({ error: 'Not found' })
   const b = req.body || {}
@@ -419,6 +435,7 @@ r.patch('/:id/subtasks/:sid', requireStaff, async (req, res) => {
     await pool.query('UPDATE tickets SET updated_at = $1 WHERE id = $2', [now(), sub.ticket_id])
     await addAudit(sub.ticket_id, { actor: req.user.name, action: done ? 'subtask-done' : 'subtask-reopened', field: 'Subtask', from: null, to: title })
   }
+  if (assignee !== sub.assignee) mailSubtaskAssignee(tOfSub, assignee, title, req.user)
   const { rows: [updated] } = await pool.query('SELECT * FROM subtasks WHERE id = $1', [sub.id])
   res.json(updated)
 })
